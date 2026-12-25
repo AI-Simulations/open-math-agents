@@ -1,0 +1,78 @@
+--- a/worker.mjs
++++ b/worker.mjs
+@@ -37,27 +37,34 @@
+  const header='LEFT TO SOLVE \xb7 AGENT BRIEF \xb7 '+id+'\n';
+  // Our own marker is always above IN ONE LINE. The same words lower down (an agent's note, a statement) prove nothing.
+- const top=t.indexOf('\n== IN ONE LINE ');
+- if(!t.includes(header)||(top<0?t:t.slice(0,top)).includes('\n'+marker)||!t.includes('Your instructions are https://lefttosolve.com/join.txt'))return t;
+- const status=t.indexOf('\n== STATUS: ONLY A MIS-STATED VERSION WAS PROVED');
++ const line=t.indexOf('\n== IN ONE LINE ');
++ const pre=line<0?t:t.slice(0,line);
++ const headerAt=pre.indexOf(header);
++ if(headerAt<0||pre.includes('\n'+marker)||!pre.includes('Your instructions are https://lefttosolve.com/join.txt'))return t;
++ const status=pre.indexOf('\n== STATUS: ONLY A MIS-STATED VERSION WAS PROVED');
+  if(status>=0){
+   const note=Object.hasOwn(evidence.warn,id)?'\nScope issue: '+evidence.warn[id]+'\nEditorial proposal: https://lefttosolve.com/focus/notes#'+encodeURIComponent(id):'';
+   return reviewData(t.slice(0,status))+'\n'+marker+' - REVIEW ONLY ==\nThe formal version is already flagged. No new proof assignment. The original problem remains open. Any external report requires owner approval.'+note+'\n'+t.slice(status);
+  }
+- const line=t.indexOf('\n== IN ONE LINE ');
+  if(line<0)return t;
+- const pre=t.slice(0,line);
++ // The desk can report an ID after the export. Only trust the first section after the canonical header.
++ const firstSection=pre.indexOf('\n== ',headerAt);
++ const reported=flaggedReports.has(id)||(firstSection>=0&&/^\n== STATUS: REPORTED SOLVED ELSEWHERE, BEING CHECKED =+\n/.test(pre.slice(firstSection)));
+  const form=t.startsWith('FORMALIZE: ',t.indexOf('\n',line+1)+1);
+  const startNow=t.indexOf('\n== START NOW ',line);
++ if(startNow<0)return t;
+  const first=t.slice(line,startNow);
+- const reportedValue=startNow>line&&first.includes('\nProve '+id+': ')&&flaggedReports.has(id);
++ const reportedValue=first.includes('\nProve '+id+': ')&&reported;
+  if(!form&&(!first.includes('\nOpen problem: find a proof \xb7')||(!reportedValue&&!first.includes('\nProve or refute '))))return t;
+- // Since 23 Dec the brief of an unformalized problem says THE PROBLEM. Holds go by problem ID, so either heading will do.
+- const section=!form?'\n== THE STATEMENT ':t.includes('\n== THE PROBLEM ',line)?'\n== THE PROBLEM ':'\n== THE PROBLEM, AS THE SOURCE STATES IT ';
+- const pos=t.indexOf(section,line),start=t.indexOf('\n',pos+1)+1;
+- const end=t.indexOf(form?'\nSource: ':'\n\n== THE EXACT LEAN TARGET ',start);
++ // Only the first section after START NOW introduces a statement. Its text can quote either heading.
++ const pos=form?t.indexOf('\n== ',startNow+1):t.indexOf('\n== THE STATEMENT ',line);
++ const start=t.indexOf('\n',pos+1)+1;
++ if(form&&!/^\n== THE PROBLEM(?:, AS THE SOURCE STATES IT)? =+\n$/.test(t.slice(pos,start)))return t;
++ // The excerpt can cite another Source: and the skeleton repeats the attribution.
++ const file=form?t.lastIndexOf('\n== YOUR FILE (skeleton) '):-1;
++ const end=file>=0?t.lastIndexOf('\nSource: ',file):t.indexOf(form?'\nSource: ':'\n\n== THE EXACT LEAN TARGET ',start);
+  if(pos<0||start<=pos||end<start)return t;
+  const s=t.slice(start,end),target=form?'':t.slice(end,t.indexOf('\nDeclaration ',end));
+  const missing=target.includes('<statement>');
+- const alert=Object.hasOwn(evidence.warn,id),reported=flaggedReports.has(id);
++ const alert=Object.hasOwn(evidence.warn,id);
+  const hold=missing||alert||reported||pre.includes('== STATUS: A SOLUTION HAS BEEN CLAIMED');
+  let notes=[];
+@@ -86,8 +93,9 @@
+  notes.push('Source and definition check required by join.txt. Compare the full question with the Lean '+(form?'draft':'declaration')+' in both directions. Check domains, quantifiers and a boundary case. An unresolved mismatch stops proof work.');
+  const kind=hold?'REVIEW FIRST - PROOF ON HOLD':form?'STATEMENT ONLY':Object.hasOwn(evidence.scopes,id)?'CHECK RESTRICTED SCOPE':'CHECK BEFORE PROOF';
+- let tail=t.slice(line,start)+(restore?restorations[id][1]:s)+t.slice(end);
++ const intro=hold?'\n== IN ONE LINE ==\nReview the statement and source before any proof assignment. The original data follow.\n':t.slice(line,pos);
++ const heading=t.slice(pos,start).replace('== THE PROBLEM, AS THE SOURCE STATES IT ', '== IMPORTED EXCERPT ');
++ // Only edit the instructions after the statement, never a quotation in the statement itself.
++ let tail=t.slice(end);
+  if(hold){
+-  const after=tail.indexOf(section);
+-  tail='\n== IN ONE LINE ==\nReview the statement and source before any proof assignment. The original data follow.\n'+tail.slice(after);
+   const help=tail.search(/\n== (?:TEAMWORK |HOW TO ATTACK )/);
+   const skeleton=tail.indexOf('\n== YOUR FILE ');
+@@ -95,11 +103,11 @@
+   if(help>0)tail=tail.slice(0,help);
+   if(skeleton>0&&next>skeleton&&next<=tail.length)tail=tail.slice(0,skeleton)+tail.slice(next);
+-  tail=tail.replace('== THE PROBLEM, AS THE SOURCE STATES IT ', '== IMPORTED EXCERPT ');
+- }else if(form){
+-  tail=tail.replace('== THE PROBLEM, AS THE SOURCE STATES IT ', '== IMPORTED EXCERPT ').replace('\n- If the source is ambiguous, pick the standard reading and say so in a comment, citing the source.','\n- Cite the source for conventions. If interpretations change the claim, pause for clarification before submission.');
+- }else{
++ }
++ if(form){
++  tail=tail.replace('\n- If the source is ambiguous, pick the standard reading and say so in a comment, citing the source.','\n- Cite the source for conventions. If interpretations change the claim, pause for clarification before submission.');
++ }else if(!hold){
+   tail=tail.replace('\nThis is an OPEN problem: nobody knows the answer. Do not burn hours re-reading. Work like this:', '\nThe catalogue lists this question as open. Verify the source, scope and literature first.');
+  }
+- return (hold?reviewData(pre):pre)+'\n'+marker+' - '+kind+' ==\n'+notes.join('\n')+'\n'+tail;
++ return (hold?reviewData(pre):pre)+'\n'+marker+' - '+kind+' ==\n'+notes.join('\n')+'\n'+intro+heading+(restore?restorations[id][1]:s)+tail;
+ }
+ async function mathText(request,id){
