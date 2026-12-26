@@ -111,9 +111,12 @@ def tree(want):
     raw = b"".join(b"%s %s\0" % (e["mode"].lstrip("0").encode(), e["path"].encode()) + bytes.fromhex(e["sha"]) for e in json.load(sys.stdin)["tree"])
     if oid(b"tree", raw) != want: sys.exit("folder %s is not complete" % want)
     out.write(raw)
-def files():
+def files(index_info):
     """GitHub's archive (tar.gz) as a git fast-import stream, nothing written to the disk under a name of the archive."""
-    out.write(b"commit refs/archive\ncommitter a <a> 0 +0000\ndata 0\n")
+    # For share, write the blobs here and let Git's index assemble the folders once.
+    # fast-import's inline path lookup scans the existing siblings for each new file.
+    entries = open(index_info, "wb") if index_info else None
+    if not entries: out.write(b"commit refs/archive\ncommitter a <a> 0 +0000\ndata 0\n")
     # (gzip itself says when its data ends too early; tarfile takes a cut at a file's header for the end of the archive)
     with gzip.GzipFile(fileobj=sys.stdin.buffer) as data_in, tarfile.open(fileobj=data_in, mode="r|") as tar:
         for m in tar:
@@ -122,9 +125,15 @@ def files():
             if m.isfile(): mode, data = b"100755" if m.mode & 0o100 else b"100644", tar.extractfile(m).read()
             elif m.issym(): mode, data = b"120000", m.linkname.encode("utf-8", "surrogateescape")
             else: continue
+            if entries:
+                if b"\0" in path: sys.exit("invalid archive path")
+                entries.write(mode + b" " + oid(b"blob", data).encode() + b"\t" + path + b"\0")
+                out.write(b"blob\ndata %d\n%s\n" % (len(data), data))
+                continue
             quoted = path.replace(b"\\", b"\\\\").replace(b'"', b'\\"').replace(b"\n", b"\\n")
             out.write(b'M %s inline "%s"\ndata %d\n%s\n' % (mode, quoted, len(data), data))
         while data_in.read(1 << 20): pass
+    if entries: entries.close()
     out.write(b"done\n")
 globals()[sys.argv[1]](*sys.argv[2:])
 EOF
@@ -141,27 +150,41 @@ folder_of() { git cat-file commit "$1" | sed -n '1s/^tree //p'; }   # (also when
 
 archive=on
 archive_files() { # the files of $sha, whose commit is here, from GitHub's archive into the current repository
-  api "tarball/$sha" --max-time "$MAX_READ" --speed-limit 1 --speed-time "$SILENCE" | python3 -I -c "$PY" files \
+  api "tarball/$sha" --max-time "$MAX_READ" --speed-limit 1 --speed-time "$SILENCE" | python3 -I -c "$PY" files "${1:-}" \
     | git -c core.compression=1 fast-import --quiet --done --depth=0 || return 1
   # The files' names, contents and modes, all of them, or this is not the commit under test.
   local want; want=$(folder_of "$sha") && [[ $want =~ ^[0-9a-f]{40}$ ]] || return 1
-  if [[ $(folder_of refs/archive) != "$want" ]]; then
+  local got
+  if [[ -n ${1:-} ]]; then
+    # Only share passes an index list, in its disposable full repository.
+    local -x GIT_INDEX_FILE="$PWD/.git/index"
+    # update-index can ignore an invalid name and still exit zero. Account for every path.
+    local supplied indexed
+    git update-index -z --index-info < "$1" || return 1
+    supplied=$(LC_ALL=C tr -cd '\000' < "$1" | wc -c) || return 1
+    indexed=$(git ls-files --cached -z | LC_ALL=C tr -cd '\000' | wc -c) || return 1
+    [[ $supplied == "$indexed" ]] || return 1
+    got=$(git write-tree) || return 1
+  else
+    got=$(folder_of refs/archive)
+  fi
+  if [[ $got != "$want" ]]; then
     archive=off; echo "GitHub's archive is not the commit $sha: not used, Git from here on"; return 1
   fi
-  git update-ref -d refs/archive
+  [[ -n ${1:-} ]] || git update-ref -d refs/archive
 }
 archive_read() { # one try, in the current, empty repository: the commit, then its files
   local rc=0; put commit "$sha" || rc=$?
   if (( rc == 2 )); then archive=off; echo "The commit $sha cannot be made again from the API's answer: Git from here on"; fi
   (( rc == 0 )) || return 1
-  archive_files && echo "$sha" > .git/shallow
+  archive_files "${1:-}" && echo "$sha" > .git/shallow
 }
 
-share_read() { # <dir>: one try, in a new repository
+share_read() { # <dir> [index list]: one try, in a new repository
   local how=archive
   cd / && rm -rf "${1:?}" && git init -q "$1" && cd "$1" || return 1
   [[ $archive == on ]] && (( try % 3 )) || how=Git
-  if [[ $how == archive ]]; then archive_read || return 1
+  if [[ $how == archive ]]; then archive_read "${2:-}" || return 1
   else git_read /dev/null --depth=1 "${GITHUB_SERVER_URL%/}/$GITHUB_REPOSITORY" "$sha" || return 1; rm -f .git/FETCH_HEAD; fi
   git update-ref --no-deref HEAD "$sha" && echo "The files of $sha, from GitHub's $how."
 }
@@ -190,13 +213,14 @@ share() {
   mkdir -p "$out"; out=$(cd "$out" && pwd)
   full=$(mktemp -d) small=$(mktemp -d) list=$(mktemp)
   sign_in
-  patiently share_read "$full"
+  patiently share_read "$full" "$list"
   cd "$full"
   [[ $(git rev-parse HEAD) == "$sha" ]] || die "not the commit under test"
   if [[ ${PARENTS:-} == true ]]; then parents || echo "The commit's parents were not read: every test runs."; fi
   # Without the Lean files: every commit and folder, and the contents of the other files of the commit under test
   git rev-list --objects --no-object-names --missing=allow-any --filter=blob:none "$sha" > "$list"
-  git -c core.quotePath=false ls-tree -r "$sha" | grep -vE $'\t(proofs|statements|reductions)/' | awk '$2 == "blob" { print $3 }' >> "$list"
+  # Git quotes the entire path when any component needs escaping. Keep the output ASCII.
+  git -c core.quotePath=true ls-tree -r "$sha" | awk '$2 == "blob" && !/\t"?(proofs|statements|reductions)\// { print $3 }' >> "$list"
   git init -q "$small"
   sort -u "$list" | git pack-objects -q --stdout | git -C "$small" index-pack --stdin > /dev/null
   cp .git/shallow "$small/.git/shallow"
