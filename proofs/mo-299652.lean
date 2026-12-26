@@ -1,81 +1,50 @@
 import OMAStatements.S_mo_299652
 import Mathlib
 
-namespace OMA.MO299652
-
-open OMA.S_mo_299652
-
-open OMA.S_mo_299652
-
-open OMA.S_mo_299652
-theorem main' : 
-    ∀ (g : Nat) (i j : Fin g), i ≠ j →
-    ∀ (I : Type) (G : Grp I) (τ : JohnsonHom G g),
-    (∀ t, ∃ x, τ.toFun x = t) →
-    ∀ f, τ.toFun f = wedge3 (eX i) (eY i) (eY j) →
-    (∀ x, Generated τ f x → mixed (τ.toFun x) ∧ coord i j (τ.toFun x) = 0) ∧
-    (∀ m : Int, ∃ x, mixed (τ.toFun x) ∧ coord i j (τ.toFun x) = m) ∧
-    (∀ x y, coord i j (τ.toFun x) ≠ coord i j (τ.toFun y) →
-       ¬ Generated τ f (G.mul (G.inv x) y))
-    := by
+open OMA.S_mo_299652 in
+theorem OMA.solution : type_of% @OMA.S_mo_299652.main := by
   intro g i j hij I G τ hsurj f hf
-  have hgen : ∀ x, Generated τ f x → mixed (τ.toFun x) ∧ coord i j (τ.toFun x) = 0 := by
+  have key : ∀ x, Generated τ f x → mixed (τ.toFun x) ∧ coord i j (τ.toFun x) = 0 := by
     intro x hx
     induction hx with
-    | ker x h =>
-      rw [h]
-      exact ⟨fun _ _ _ => ⟨rfl, rfl⟩, rfl⟩
+    | ker x h => rw [h]; exact ⟨fun _ _ _ => ⟨rfl, rfl⟩, rfl⟩
     | bp =>
       rw [hf]
-      refine ⟨fun a b c => ⟨?_, ?_⟩, ?_⟩
-      · simp [wedge3, eX, eY]
-      · simp [wedge3, eX, eY]
-      · simp [coord, wedge3, eX, eY]
-    | prod x y _ _ ihx ihy =>
+      refine ⟨fun a b c => ⟨?_, ?_⟩, ?_⟩ <;>
+        simp [wedge3, eX, eY, coord, hij, Ne.symm hij]
+    | prod x y _ _ hx hy =>
       rw [τ.map_mul]
       refine ⟨fun a b c => ⟨?_, ?_⟩, ?_⟩
-      · have h1 := (ihx.1 a b c).1
-        have h2 := (ihy.1 a b c).1
-        show (τ.toFun x).val (.inl a) (.inl b) (.inl c) + (τ.toFun y).val (.inl a) (.inl b) (.inl c) = 0
-        omega
-      · have h1 := (ihx.1 a b c).2
-        have h2 := (ihy.1 a b c).2
-        show (τ.toFun x).val (.inr a) (.inr b) (.inr c) + (τ.toFun y).val (.inr a) (.inr b) (.inr c) = 0
-        omega
-      · have h1 : (τ.toFun x).val (.inl i) (.inl j) (.inr i) = 0 := ihx.2
-        have h2 : (τ.toFun y).val (.inl i) (.inl j) (.inr i) = 0 := ihy.2
-        show (τ.toFun x).val (.inl i) (.inl j) (.inr i) + (τ.toFun y).val (.inl i) (.inl j) (.inr i) = 0
-        omega
-    | inv x _ ih =>
+      · show _ + _ = 0
+        rw [(hx.1 a b c).1, (hy.1 a b c).1]; rfl
+      · show _ + _ = 0
+        rw [(hx.1 a b c).2, (hy.1 a b c).2]; rfl
+      · show _ + _ = 0
+        have h1 := hx.2; have h2 := hy.2
+        unfold coord at h1 h2
+        rw [h1, h2]; rfl
+    | inv x _ hx =>
       rw [τ.map_inv]
       refine ⟨fun a b c => ⟨?_, ?_⟩, ?_⟩
-      · have h1 := (ih.1 a b c).1
-        show -(τ.toFun x).val (.inl a) (.inl b) (.inl c) = 0
-        omega
-      · have h1 := (ih.1 a b c).2
-        show -(τ.toFun x).val (.inr a) (.inr b) (.inr c) = 0
-        omega
-      · have h1 : (τ.toFun x).val (.inl i) (.inl j) (.inr i) = 0 := ih.2
-        show -(τ.toFun x).val (.inl i) (.inl j) (.inr i) = 0
-        omega
-  refine ⟨hgen, ?_, ?_⟩
+      · show - _ = 0
+        rw [(hx.1 a b c).1]; rfl
+      · show - _ = 0
+        rw [(hx.1 a b c).2]; rfl
+      · show - _ = 0
+        have h1 := hx.2
+        unfold coord at h1
+        rw [h1]; rfl
+  refine ⟨key, ?_, ?_⟩
   · intro m
     obtain ⟨x, hx⟩ := hsurj (ext3Scale m (wedge3 (eX i) (eX j) (eY i)))
-    refine ⟨x, ?_⟩
-    rw [hx]
-    refine ⟨fun a b c => ⟨?_, ?_⟩, ?_⟩
-    · simp [ext3Scale, wedge3, eX, eY]
-    · simp [ext3Scale, wedge3, eX, eY]
-    · simp [coord, ext3Scale, wedge3, eX, eY, hij, Ne.symm hij]
+    refine ⟨x, ?_, ?_⟩ <;> rw [hx]
+    · intro a b c
+      constructor <;> simp [ext3Scale, wedge3, eX, eY]
+    · simp [ext3Scale, wedge3, eX, eY, coord, hij, Ne.symm hij]
   · intro x y hne hg
-    have h := (hgen _ hg).2
+    have h := (key _ hg).2
+    unfold coord at h hne
     rw [τ.map_mul, τ.map_inv] at h
-    have h' : -(τ.toFun x).val (.inl i) (.inl j) (.inr i) + (τ.toFun y).val (.inl i) (.inl j) (.inr i) = 0 := h
+    change -_ + _ = 0 at h
     apply hne
-    show (τ.toFun x).val (.inl i) (.inl j) (.inr i) = (τ.toFun y).val (.inl i) (.inl j) (.inr i)
     omega
-
-end OMA.MO299652
-
-theorem OMA.solution : type_of% @OMA.S_mo_299652.main := by
-  exact OMA.MO299652.main'

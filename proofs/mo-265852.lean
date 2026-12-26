@@ -1,419 +1,260 @@
 import OMAStatements.S_mo_265852
+import Mathlib
 
 open OMA.S_mo_265852
-open Set MeasureTheory
-open scoped Interval ContDiff Convolution
+open scoped ContDiff
 
-namespace OMA.P_mo_265852
+namespace OMA_Helpers
 
-abbrev Smooth (f : Coeff) : Prop := ContDiff ℝ ∞ f
+open MeasureTheory Filter
 
-private lemma smooth_dx {f : Coeff} (hf : Smooth f) : Smooth (dx f) :=
-  (hf.contDiff_fderiv_apply (m := ∞) (by simp)).comp
-    (contDiff_id.prodMk contDiff_const)
+theorem smoothInt (n : ℕ) {E : Type} [NormedAddCommGroup E] [NormedSpace ℝ E]
+    [CompleteSpace E] (F : Plane × ℝ → E) (h : ContDiff ℝ ∞ F) :
+    ContDiff ℝ n (fun p : Plane => ∫ t in (0:ℝ)..1, F (p,t)) := by
+  induction n generalizing E
+  all_goals
+    let G := fun z : Plane × ℝ => fderiv ℝ (fun p => F (p,z.2)) z.1
+    have hg : ContDiff ℝ ∞ G :=
+      ContDiff.fderiv (f := fun z : Plane × ℝ => fun p => F (p,z.2))
+        (by unfold Function.uncurry; fun_prop) contDiff_fst (by simp)
+    have hd (p : Plane) : HasFDerivAt (fun q : Plane => ∫ t in (0:ℝ)..1, F (q,t))
+        (∫ t in (0:ℝ)..1, G (p,t)) p := by
+      obtain ⟨C,hC⟩ := ((isCompact_closedBall p 1).prod
+        (isCompact_uIcc (a := (0:ℝ)) (b := 1))).exists_bound_of_continuousOn
+          hg.continuous.continuousOn
+      have hc (q : Plane) : Continuous (fun t => F (q,t)) := by fun_prop
+      have gc : Continuous (fun t => G (p,t)) := by fun_prop
+      refine intervalIntegral.hasFDerivAt_integral_of_dominated_of_fderiv_le
+        (F := fun q t => F (q,t)) (F' := fun q t => G (q,t)) (bound := fun _ => C)
+        (Metric.closedBall_mem_nhds p zero_lt_one)
+        (Eventually.of_forall fun q => (hc q).aestronglyMeasurable)
+        ((hc p).intervalIntegrable _ _) gc.aestronglyMeasurable
+        (Eventually.of_forall fun t ht q hq => hC (q,t) ⟨hq,Set.uIoc_subset_uIcc ht⟩)
+        intervalIntegrable_const (Eventually.of_forall fun t _ q _ => ?_)
+      have hf := h.differentiable (by simp)
+      exact (show Differentiable ℝ (fun x : Plane => F (x,t)) by
+        fun_prop).differentiableAt.hasFDerivAt
+  · exact contDiff_zero.mpr (Differentiable.continuous (𝕜 := ℝ)
+      fun p => (hd p).differentiableAt)
+  case succ =>
+    rw [Nat.cast_succ, contDiff_succ_iff_fderiv]
+    refine ⟨fun p => (hd p).differentiableAt, by simp, ?_⟩
+    rw [show fderiv ℝ (fun p : Plane => ∫ t in (0:ℝ)..1, F (p,t)) =
+      (fun p => ∫ t in (0:ℝ)..1, G (p,t)) from funext fun p => (hd p).fderiv]
+    apply_assumption
+    exact hg
 
-private lemma smooth_dy {f : Coeff} (hf : Smooth f) : Smooth (dy f) :=
-  (hf.contDiff_fderiv_apply (m := ∞) (by simp)).comp
-    (contDiff_id.prodMk contDiff_const)
+abbrev S (f : Coeff) := ContDiff ℝ ∞ f
 
-private lemma smooth_A {f : Coeff} (hf : Smooth f) : Smooth (A f) :=
-  (smooth_dx (smooth_dx hf)).sub (smooth_dy (smooth_dy hf))
+variable {f g : Coeff}
 
-private lemma smooth_B {f : Coeff} (hf : Smooth f) : Smooth (B f) :=
-  smooth_dx (smooth_dy hf)
+lemma diff (h : S f) : Differentiable ℝ f := h.differentiable (by simp)
 
-private lemma dx_sub {f g : Coeff} (hf : Smooth f) (hg : Smooth g) :
-    dx (f - g) = dx f - dx g := by
+lemma sx (h : S f) : S (dx f) :=
+  (contDiff_infty_iff_fderiv.mp h).2.clm_apply contDiff_const
+
+lemma sy (h : S f) : S (dy f) :=
+  (contDiff_infty_iff_fderiv.mp h).2.clm_apply contDiff_const
+
+lemma xs (h : S f) (k : S g) : dx (f - g) = dx f - dx g := by
+  ext1 p
+  simp [dx, fderiv_sub (diff h p) (diff k p)]
+
+lemma ys (h : S f) (k : S g) : dy (f - g) = dy f - dy g := by
+  ext1 p
+  simp [dy, fderiv_sub (diff h p) (diff k p)]
+
+lemma commute (h : S f) : dx (dy f) = dy (dx f) := by
   funext p
-  unfold dx
-  rw [fderiv_sub (hf.differentiable (by simp) p) (hg.differentiable (by simp) p)]
-  rfl
+  have hd := (contDiff_infty_iff_fderiv.mp (contDiff_infty_iff_fderiv.mp h).2).1 p
+  unfold dx dy
+  rw [fderiv_clm_apply hd (differentiableAt_const _),
+    fderiv_clm_apply hd (differentiableAt_const _)]
+  simpa using h.contDiffAt.isSymmSndFDerivAt (x := p)
+    (by simp; exact WithTop.coe_le_coe.mpr le_top) (1,0) (0,1)
 
-private lemma dy_sub {f g : Coeff} (hf : Smooth f) (hg : Smooth g) :
-    dy (f - g) = dy f - dy g := by
-  funext p
-  unfold dy
-  rw [fderiv_sub (hf.differentiable (by simp) p) (hg.differentiable (by simp) p)]
-  rfl
+lemma sliceX (h : S f) (x y : ℝ) :
+    HasDerivAt (fun t => f (t,y)) (dx f (x,y)) x :=
+  (diff h (x,y)).hasFDerivAt.comp_hasDerivAt x
+    ((hasDerivAt_id' x).prodMk (hasDerivAt_const x y))
 
-private lemma A_sub {f g : Coeff} (hf : Smooth f) (hg : Smooth g) :
-    A (f - g) = A f - A g := by
-  unfold A
-  rw [dx_sub hf hg, dy_sub hf hg, dx_sub (smooth_dx hf) (smooth_dx hg),
-    dy_sub (smooth_dy hf) (smooth_dy hg)]
-  abel
+lemma sliceY (h : S f) (x y : ℝ) :
+    HasDerivAt (fun t => f (x,t)) (dy f (x,y)) y :=
+  (diff h (x,y)).hasFDerivAt.comp_hasDerivAt y
+    ((hasDerivAt_const y x).prodMk (hasDerivAt_id' y))
 
-private lemma B_sub {f g : Coeff} (hf : Smooth f) (hg : Smooth g) :
-    B (f - g) = B f - B g := by
-  unfold B
-  rw [dy_sub hf hg, dx_sub (smooth_dy hf) (smooth_dy hg)]
-
-private lemma xy_comm {f : Coeff} (hf : Smooth f) : dx (dy f) = dy (dx f) := by
-  funext p
-  have h : DifferentiableAt ℝ (fderiv ℝ f) p :=
-    (contDiff_infty_iff_fderiv.mp hf).2.differentiable (by simp) p
-  have h₂ : minSmoothness ℝ 2 ≤ ∞ := by
-    rw [minSmoothness_of_isRCLikeNormedField]
-    exact WithTop.coe_le_coe.mpr (show (2 : ℕ∞) ≤ ⊤ from le_top)
-  have he (v : Plane) : fderiv ℝ (fun q => fderiv ℝ f q v) p =
-      (fderiv ℝ (fderiv ℝ f) p).flip v := by
-    have hv : DifferentiableAt ℝ (fun _ : Plane => v) p := differentiableAt_const v
-    rw [fderiv_clm_apply h hv]
-    simp
-  change fderiv ℝ (fun q => fderiv ℝ f q (0, 1)) p (1, 0) =
-    fderiv ℝ (fun q => fderiv ℝ f q (1, 0)) p (0, 1)
-  rw [he (0, 1), he (1, 0)]
-  exact (hf.contDiffAt (x := p)).isSymmSndFDerivAt h₂ (1, 0) (0, 1)
-
-private lemma AB_comm {f : Coeff} (hf : Smooth f) : A (B f) = B (A f) := by
-  unfold A B
-  rw [dy_sub (smooth_dx (smooth_dx hf)) (smooth_dy (smooth_dy hf)),
-    dx_sub (smooth_dy (smooth_dx (smooth_dx hf))) (smooth_dy (smooth_dy (smooth_dy hf)))]
-  have hx : dx (dx (dx (dy f))) = dx (dy (dx (dx f))) := by
-    rw [xy_comm hf, xy_comm (smooth_dx hf)]
-  have hy : dy (dy (dx (dy f))) = dx (dy (dy (dy f))) := by
-    rw [xy_comm (smooth_dy (smooth_dy hf)), xy_comm (smooth_dy hf)]
-  rw [hx, hy]
-
-private lemma slice_x {f : Coeff} (hf : Smooth f) (x y : ℝ) :
-    HasDerivAt (fun t : ℝ => f (t, y)) (dx f (x, y)) x := by
-  exact (hf.differentiable (by simp) (x,y)).hasFDerivAt.comp_hasDerivAt x
-    ((hasDerivAt_id x).prodMk (hasDerivAt_const x y))
-
-private lemma slice_y {f : Coeff} (hf : Smooth f) (x y : ℝ) :
-    HasDerivAt (fun t : ℝ => f (x, t)) (dy f (x, y)) y := by
-  exact (hf.differentiable (by simp) (x,y)).hasFDerivAt.comp_hasDerivAt y
-    ((hasDerivAt_const y x).prodMk (hasDerivAt_id y))
-
-private lemma smooth_of_fst {f : ℝ → ℂ} (hf : ContDiff ℝ ∞ f) :
-    Smooth (fun p => f p.1) := hf.comp contDiff_fst
-
-private lemma smooth_of_snd {f : ℝ → ℂ} (hf : ContDiff ℝ ∞ f) :
-    Smooth (fun p => f p.2) := hf.comp contDiff_snd
-
-private lemma fst_slice_smooth {f : Coeff} (hf : Smooth f) (y : ℝ) :
-    ContDiff ℝ ∞ (fun x => f (x, y)) := hf.comp (contDiff_id.prodMk contDiff_const)
-
-private lemma snd_slice_smooth {f : Coeff} (hf : Smooth f) (x : ℝ) :
-    ContDiff ℝ ∞ (fun y => f (x, y)) := hf.comp (contDiff_const.prodMk contDiff_id)
-
-private lemma dx_fst {f : ℝ → ℂ} (hf : ContDiff ℝ ∞ f) :
-    dx (fun p => f p.1) = fun p => deriv f p.1 := by
-  funext p
-  exact (slice_x (smooth_of_fst hf) p.1 p.2).deriv.symm
-
-private lemma dy_snd {f : ℝ → ℂ} (hf : ContDiff ℝ ∞ f) :
-    dy (fun p => f p.2) = fun p => deriv f p.2 := by
-  funext p
-  exact (slice_y (smooth_of_snd hf) p.1 p.2).deriv.symm
-
-private lemma dy_fst {f : ℝ → ℂ} (hf : ContDiff ℝ ∞ f) :
-    dy (fun p => f p.1) = 0 := by
-  funext p
-  rw [← (slice_y (smooth_of_fst hf) p.1 p.2).deriv]
-  simp
-
-private lemma dx_snd {f : ℝ → ℂ} (hf : ContDiff ℝ ∞ f) :
-    dx (fun p => f p.2) = 0 := by
-  funext p
-  rw [← (slice_x (smooth_of_snd hf) p.1 p.2).deriv]
-  simp
-
-private lemma dx_zero : dx (0 : Coeff) = 0 := dx_snd (f := 0) contDiff_const
-
-private lemma dy_zero : dy (0 : Coeff) = 0 := dy_fst (f := 0) contDiff_const
-
-private lemma deriv_smooth {f : ℝ → ℂ} (hf : ContDiff ℝ ∞ f) :
-    ContDiff ℝ ∞ (deriv f) := (contDiff_infty_iff_deriv.mp hf).2
-
-private lemma A_fst {f : ℝ → ℂ} (hf : ContDiff ℝ ∞ f) :
-    A (fun p => f p.1) = fun p => deriv (deriv f) p.1 := by
-  unfold A
-  rw [dx_fst hf, dx_fst (deriv_smooth hf), dy_fst hf, dy_zero, sub_zero]
-
-private lemma A_snd {f : ℝ → ℂ} (hf : ContDiff ℝ ∞ f) :
-    A (fun p => f p.2) = -(fun p => deriv (deriv f) p.2) := by
-  unfold A
-  rw [dx_snd hf, dx_zero, dy_snd hf, dy_snd (deriv_smooth hf), zero_sub]
-
-private lemma B_fst {f : ℝ → ℂ} (hf : ContDiff ℝ ∞ f) :
-    B (fun p => f p.1) = 0 := by
-  simp only [B, dy_fst hf, dx_zero]
-
-private lemma B_snd {f : ℝ → ℂ} (hf : ContDiff ℝ ∞ f) :
-    B (fun p => f p.2) = 0 := by
-  simp only [B, dy_snd hf, dx_snd (deriv_smooth hf)]
-
--- Express integration over the fixed interval as a smooth convolution at zero.
-private lemma smooth_unit_integral {F : Plane × ℝ → ℂ} (hF : ContDiff ℝ ∞ F) :
-    ContDiff ℝ ∞ (fun p => ∫ t in (0 : ℝ)..1, F (p,t)) := by
-  let bump : ContDiffBump (0 : ℝ) := ⟨2, 3, by norm_num, by norm_num⟩
-  let box := (Ioc (0 : ℝ) 1).indicator (fun _ => (1 : ℝ))
-  let g (p : Plane) (t : ℝ) := bump t • F (p, -t)
-  have hg : ContDiff ℝ ∞ (Function.uncurry g) :=
-    (bump.contDiff.comp contDiff_snd).smul
-      (hF.comp (contDiff_fst.prodMk contDiff_snd.neg))
-  have hk : ∀ p t, p ∈ (univ : Set Plane) → t ∉ Metric.closedBall (0 : ℝ) 3 →
-      g p t = 0 := by
-    intro p t _ ht
-    have hb : bump t = 0 := image_eq_zero_of_notMem_tsupport (by rwa [bump.tsupport_eq])
-    simp [g, hb]
-  have hbox : Integrable box volume :=
-    (integrableOn_const (C := (1 : ℝ)) (μ := volume) (s := Ioc (0 : ℝ) 1)
-      (by simp)).integrable_indicator measurableSet_Ioc
-  have hc := contDiffOn_convolution_right_with_param_comp
-    (μ := volume) (f := box) (g := g)
-    (ContinuousLinearMap.lsmul ℝ ℝ : ℝ →L[ℝ] ℂ →L[ℝ] ℂ)
-    (v := fun _ : Plane => (0 : ℝ)) contDiffOn_const isOpen_univ
-    (isCompact_closedBall (0 : ℝ) 3) hk hbox.locallyIntegrable hg.contDiffOn
-  rw [← contDiffOn_univ]
-  refine hc.congr ?_
-  intro p _
-  rw [convolution_lsmul, intervalIntegral.integral_of_le (by norm_num)]
-  have hi : (fun t : ℝ => box t • g p (0 - t)) =
-      (Ioc (0 : ℝ) 1).indicator (fun t => g p (-t)) := by
-    funext t
-    by_cases ht : t ∈ Ioc (0 : ℝ) 1 <;> simp [box, ht]
-  rw [hi, integral_indicator measurableSet_Ioc]
-  apply setIntegral_congr_fun measurableSet_Ioc
-  intro t ht
-  have hb : bump (-t) = 1 := by
-    apply bump.one_of_mem_closedBall
-    rw [mem_closedBall_zero_iff, norm_neg, Real.norm_eq_abs, abs_of_pos ht.1]
-    change t ≤ 2
-    linarith [ht.2]
-  simp [g, hb]
-
-private noncomputable def primX (f : Coeff) : Coeff :=
-  fun p => ∫ t in (0 : ℝ)..p.1, f (t,p.2)
-
-private noncomputable def primY (f : Coeff) : Coeff :=
-  fun p => ∫ t in (0 : ℝ)..p.2, f (p.1,t)
-
-private lemma smooth_primX {f : Coeff} (hf : Smooth f) : Smooth (primX f) := by
-  change ContDiff ℝ ∞ (primX f)
-  have hs := smooth_unit_integral (F := fun q => f (q.2 * q.1.1,q.1.2))
-    (hf.comp ((contDiff_snd.mul (contDiff_fst.fst)).prodMk contDiff_fst.snd))
-  rw [← contDiffOn_univ]
-  refine (contDiff_fst.smul hs).contDiffOn.congr ?_
-  intro p _
-  simpa [primX] using
-    (intervalIntegral.smul_integral_comp_mul_right (fun t : ℝ => f (t,p.2))
-      (a := 0) (b := 1) p.1).symm
-
-private lemma smooth_primY {f : Coeff} (hf : Smooth f) : Smooth (primY f) := by
-  change ContDiff ℝ ∞ (primY f)
-  have hs := smooth_unit_integral (F := fun q => f (q.1.1,q.2 * q.1.2))
-    (hf.comp (contDiff_fst.fst.prodMk (contDiff_snd.mul contDiff_fst.snd)))
-  rw [← contDiffOn_univ]
-  refine (contDiff_snd.smul hs).contDiffOn.congr ?_
-  intro p _
-  simpa [primY] using
-    (intervalIntegral.smul_integral_comp_mul_right (fun t : ℝ => f (p.1,t))
-      (a := 0) (b := 1) p.2).symm
-
-private lemma hasDeriv_prim {f : ℝ → ℂ} (hf : Continuous f) (x : ℝ) :
-    HasDerivAt (fun x => ∫ t in (0 : ℝ)..x, f t) (f x) x :=
-  intervalIntegral.integral_hasDerivAt_right (hf.intervalIntegrable _ _)
-    hf.aestronglyMeasurable.stronglyMeasurableAtFilter hf.continuousAt
-
-private lemma dx_primX {f : Coeff} (hf : Smooth f) : dx (primX f) = f := by
-  funext p
-  exact (slice_x (smooth_primX hf) p.1 p.2).unique
-    (hasDeriv_prim (fst_slice_smooth hf p.2).continuous p.1)
-
-private lemma dy_primY {f : Coeff} (hf : Smooth f) : dy (primY f) = f := by
-  funext p
-  exact (slice_y (smooth_primY hf) p.1 p.2).unique
-    (hasDeriv_prim (snd_slice_smooth hf p.1).continuous p.2)
-
-private lemma B_prim {f : Coeff} (hf : Smooth f) : B (primY (primX f)) = f := by
-  unfold B
-  rw [dy_primY (smooth_primX hf), dx_primX hf]
-
-private lemma function_eq_of_deriv_eq {f g : ℝ → ℂ}
-    (hf : Differentiable ℝ f) (hg : Differentiable ℝ g) (he : deriv f = deriv g)
-    (h0 : f 0 = g 0) : f = g := by
-  funext x
-  have hz := is_const_of_deriv_eq_zero (hf.sub hg)
-    (fun t => by rw [deriv_sub (hf t) (hg t), he, sub_self]) x 0
-  change f x - g x = f 0 - g 0 at hz
-  rw [h0, sub_self, sub_eq_zero] at hz
-  exact hz
-
--- A function with zero mixed derivative is the sum of its two coordinate traces,
--- with the common value at the origin counted once.
-private lemma B_decompose {f : Coeff} (hf : Smooth f) (hB : B f = 0) :
-    ∃ g h : ℝ → ℂ, ContDiff ℝ ∞ g ∧ ContDiff ℝ ∞ h ∧
-      f = (fun p : Plane => g p.1) - (fun p : Plane => h p.2) := by
-  have he (x y : ℝ) : dy f (x,y) = dy f (0,y) := by
-    refine is_const_of_deriv_eq_zero
-      ((fst_slice_smooth (smooth_dy hf) y).differentiable (by simp)) (fun t => ?_) x 0
-    rw [(slice_x (smooth_dy hf) t y).deriv]
-    exact congrFun hB (t,y)
-  have hdiff (x : ℝ) : (fun y => f (x,y) - f (0,y)) = fun _ => f (x,0) - f (0,0) := by
-    apply function_eq_of_deriv_eq
-    · exact ((snd_slice_smooth hf x).sub (snd_slice_smooth hf 0)).differentiable (by simp)
-    · exact differentiable_const _
-    · funext y
-      rw [deriv_fun_sub (slice_y hf x y).differentiableAt (slice_y hf 0 y).differentiableAt,
-        (slice_y hf x y).deriv, (slice_y hf 0 y).deriv, he, sub_self]
-      simp
-    · rfl
-  refine ⟨fun x => f (x,0), fun y => f (0,0) - f (0,y), fst_slice_smooth hf 0,
-    contDiff_const.sub (snd_slice_smooth hf 0), ?_⟩
-  funext p
-  have hh := congrFun (hdiff p.1) p.2
-  change f (p.1,p.2) - f (0,p.2) = f (p.1,0) - f (0,0) at hh
-  change f (p.1,p.2) = f (p.1,0) - (f (0,0) - f (0,p.2))
-  linear_combination hh
-
-private lemma exists_prim {f : ℝ → ℂ} (hf : ContDiff ℝ ∞ f) :
-    ∃ g : ℝ → ℂ, ContDiff ℝ ∞ g ∧ deriv g = f := by
-  refine ⟨fun x => ∫ t in (0 : ℝ)..x, f t,
-    fst_slice_smooth (smooth_primX (smooth_of_fst hf)) 0, ?_⟩
-  funext x
-  exact (hasDeriv_prim hf.continuous x).deriv
-
-private lemma lift_ker_B {r : Coeff} (hr : Smooth r) (hB : B r = 0) :
-    ∃ t : Coeff, Smooth t ∧ A t = r ∧ B t = 0 := by
-  obtain ⟨g, h, hg, hh, he⟩ := B_decompose hr hB
-  obtain ⟨g₁, hg₁, hg₁'⟩ := exists_prim hg
-  obtain ⟨g₂, hg₂, hg₂'⟩ := exists_prim hg₁
-  obtain ⟨h₁, hh₁, hh₁'⟩ := exists_prim hh.neg
-  obtain ⟨h₂, hh₂, hh₂'⟩ := exists_prim hh₁
-  refine ⟨(fun p : Plane => g₂ p.1) - (fun p : Plane => h₂ p.2),
-    (smooth_of_fst hg₂).sub (smooth_of_snd hh₂), ?_, ?_⟩
-  · rw [A_sub (smooth_of_fst hg₂) (smooth_of_snd hh₂), A_fst hg₂, A_snd hh₂,
-      hg₂', hg₁', hh₂', hh₁', he]
-    funext p
-    change g p.1 - -(-h p.2) = g p.1 - h p.2
-    rw [neg_neg]
-  · rw [B_sub (smooth_of_fst hg₂) (smooth_of_snd hh₂), B_fst hg₂, B_snd hh₂, sub_zero]
-
-private lemma middle_exact (u v : Coeff) (hu : Smooth u) (hv : Smooth v) :
-    degreeTwo u v = 0 ↔ ∃ f : Coeff, Smooth f ∧ A f = u ∧ B f = v := by
-  constructor
-  · intro hc
-    have hc' : A v = B u := sub_eq_zero.mp hc
-    -- Match the mixed derivative first, then correct its residual in the kernel.
-    let s := primY (primX v)
-    have hs : Smooth s := smooth_primY (smooth_primX hv)
-    have hBs : B s = v := B_prim hv
-    have hr : B (u - A s) = 0 := by
-      rw [B_sub hu (smooth_A hs), ← AB_comm hs, hBs, hc', sub_self]
-    obtain ⟨t, ht, hAt, hBt⟩ := lift_ker_B (hu.sub (smooth_A hs)) hr
-    have hst : Smooth (s + t) := hs.add ht
-    have he : s + t - s = t := by abel
-    change A t = u - A s at hAt
-    refine ⟨s + t, hst, ?_, ?_⟩
-    · have e := A_sub hst hs
-      rw [he, hAt] at e
-      exact add_right_cancel (by simpa only [sub_eq_add_neg] using e.symm)
-    · have e := B_sub hst hs
-      rw [he, hBt, eq_comm, sub_eq_zero, hBs] at e
-      exact e
-  · rintro ⟨f, hf, rfl, rfl⟩
-    exact sub_eq_zero.mpr (AB_comm hf)
-
-private lemma top_exact (w : Coeff) (hw : Smooth w) :
-    ∃ u v : Coeff, Smooth u ∧ Smooth v ∧ degreeTwo u v = w := by
-  let s := primY (primX w)
-  have hs : Smooth s := smooth_primY (smooth_primX hw)
-  refine ⟨0 - s, 0, contDiff_const.sub hs, contDiff_const, ?_⟩
-  have hA : A 0 = 0 := by simp only [A, dx_zero, dy_zero, sub_zero]
-  have hB : B 0 = 0 := by rw [B, dy_zero, dx_zero]
-  have hBs : B s = w := B_prim hw
-  have h0 : Smooth (0 : Coeff) := contDiff_const
-  rw [degreeTwo, B_sub h0 hs, hB, hBs, hA, zero_sub, zero_sub, neg_neg]
-
-private noncomputable def quad (a b d : ℂ) (x : ℝ) : ℂ :=
-  a + b * x + d * (x : ℂ)^2
-
-private lemma smooth_quad (a b d : ℂ) : ContDiff ℝ ∞ (quad a b d) := by
-  have h : ContDiff ℝ ∞ (fun x : ℝ => (x : ℂ)) := Complex.ofRealCLM.contDiff
-  exact (contDiff_const.add (contDiff_const.mul h)).add (contDiff_const.mul (h.pow 2))
-
-private lemma hasDeriv_cast (x : ℝ) : HasDerivAt (fun t : ℝ => (t : ℂ)) 1 x := by
-  exact Complex.ofRealCLM.hasFDerivAt.comp_hasDerivAt x (hasDerivAt_id x)
-
-private lemma deriv_quad (a b d : ℂ) : deriv (quad a b d) = fun x : ℝ => b + (2*d) * x := by
-  funext x
-  have h := ((hasDerivAt_const x a).add ((hasDeriv_cast x).const_mul b)).add
-    (((hasDeriv_cast x).pow 2).const_mul d)
-  have hd := h.deriv
-  change deriv (quad a b d) x = _ at hd
-  rw [hd]
-  norm_num
-  ring
-
-private lemma deriv2_quad (a b d : ℂ) : deriv (deriv (quad a b d)) = fun _ => 2*d := by
-  rw [deriv_quad]
-  funext x
-  have hd := ((hasDerivAt_const x b).add ((hasDeriv_cast x).const_mul (2*d))).deriv
-  change deriv (fun y : ℝ => b + (2*d) * y) x = _ at hd
-  rw [hd]
-  ring
-
-private lemma eq_quad {f : ℝ → ℂ} (hf : ContDiff ℝ ∞ f) (k : ℂ)
-    (hk : deriv (deriv f) = fun _ => k) :
-    f = quad (f 0) (deriv f 0) (k / 2) := by
-  let q := quad (f 0) (deriv f 0) (k / 2)
-  have hq : ContDiff ℝ ∞ q := smooth_quad _ _ _
-  have he : deriv f = deriv q := by
-    apply function_eq_of_deriv_eq ((deriv_smooth hf).differentiable (by simp))
-      ((deriv_smooth hq).differentiable (by simp))
-    · rw [hk, deriv2_quad]
-      funext x
-      ring
-    · simp [q, deriv_quad]
-  exact function_eq_of_deriv_eq (hf.differentiable (by simp))
-    (hq.differentiable (by simp)) he (by simp [quad])
-
-private lemma zero_kernel (f : Coeff) (hf : Smooth f) :
-    (A f = 0 ∧ B f = 0 ↔ ∃ a b c d : ℂ, ∀ x y : ℝ,
-      f (x, y) = a + b * x + c * y + d * ((x : ℂ)^2 + (y : ℂ)^2)) := by
-  constructor
-  · rintro ⟨hA,hB⟩
-    obtain ⟨g, h, hg, hh, he⟩ := B_decompose hf hB
-    rw [he, A_sub (smooth_of_fst hg) (smooth_of_snd hh), A_fst hg, A_snd hh] at hA
-    have e (x y : ℝ) : deriv (deriv g) x + deriv (deriv h) y = 0 := by
-      simpa [sub_neg_eq_add] using congrFun hA (x,y)
-    let k := deriv (deriv g) 0
-    have eg : deriv (deriv g) = fun _ => k := by
-      funext x
-      dsimp [k]
-      linear_combination e x 0 - e 0 0
-    have eh : deriv (deriv h) = fun _ => -k := by
-      funext y
-      dsimp [k]
-      linear_combination e 0 y
-    refine ⟨g 0 - h 0, deriv g 0, -deriv h 0, k/2, fun x y => ?_⟩
-    have ee := congrFun he (x,y)
-    change f (x,y) = g x - h y at ee
-    conv_rhs at ee =>
-      rw [congrFun (eq_quad hg k eg) x, congrFun (eq_quad hh (-k) eh) y]
-    rw [ee]
-    unfold quad
-    ring
-  · rintro ⟨a,b,c,d,he⟩
-    have er : f = (fun p : Plane => quad a b d p.1) -
-        (fun p : Plane => quad 0 (-c) (-d) p.2) := by
+lemma ix (h : S f) : ∃ g, S g ∧ dx g = f := by
+  let g : Coeff := fun p => ∫ t in (0:ℝ)..p.1, f (t,p.2)
+  have hg : S g := by
+    have e : g = fun p : Plane => p.1 • ∫ t in (0:ℝ)..1, f (p.1*t,p.2) := by
       funext p
-      change f (p.1,p.2) = quad a b d p.1 - quad 0 (-c) (-d) p.2
-      rw [he]
-      unfold quad
-      ring
-    rw [er, A_sub (smooth_of_fst (smooth_quad _ _ _)) (smooth_of_snd (smooth_quad _ _ _)),
-      B_sub (smooth_of_fst (smooth_quad _ _ _)) (smooth_of_snd (smooth_quad _ _ _)),
-      A_fst (smooth_quad _ _ _), A_snd (smooth_quad _ _ _), B_fst (smooth_quad _ _ _),
-      B_snd (smooth_quad _ _ _), deriv2_quad, deriv2_quad, sub_zero]
-    refine ⟨funext fun p => ?_, rfl⟩
-    change 2*d - -(2 * -d) = 0
-    ring
+      by_cases hp : p.1 = 0
+      · simp [g,hp]
+      rw [intervalIntegral.integral_comp_mul_left (fun t => f (t,p.2)) hp]
+      rw [mul_zero,mul_one,smul_inv_smul₀ hp]
+    rw [e]
+    apply contDiff_fst.smul
+    exact contDiff_infty.mpr fun n => smoothInt n (fun z => f (z.1.1*z.2,z.1.2))
+      (h.comp (f := fun z : Plane × ℝ => (z.1.1*z.2,z.1.2)) (by fun_prop))
+  refine ⟨g,hg,?_⟩
+  funext ⟨x,y⟩
+  have hc : Continuous (fun t => f (t,y)) :=
+    h.continuous.comp (continuous_id.prodMk continuous_const)
+  exact (sliceX hg x y).unique (intervalIntegral.integral_hasDerivAt_right
+    (hc.intervalIntegrable _ _) (hc.stronglyMeasurableAtFilter _ _) hc.continuousAt)
 
-end OMA.P_mo_265852
+lemma iy (h : S f) : ∃ g, S g ∧ dy g = f := by
+  obtain ⟨g,hg,e⟩ := ix (show S (f ∘ Prod.swap) from
+    h.comp (contDiff_snd.prodMk contDiff_fst))
+  have hk : S (g ∘ Prod.swap) := hg.comp (contDiff_snd.prodMk contDiff_fst)
+  refine ⟨_,hk,?_⟩
+  funext ⟨x,y⟩
+  exact (sliceY hk x y).unique (show HasDerivAt (fun t => g (t,x)) (f (x,y)) y by
+    simpa [e] using sliceX hg y x)
 
-theorem OMA.solution : type_of% @OMA.S_mo_265852.main :=
-  ⟨OMA.P_mo_265852.middle_exact, OMA.P_mo_265852.top_exact,
-    OMA.P_mo_265852.zero_kernel⟩
+lemma flatX (h : S f) (e : dx f = 0) (x y : ℝ) : f (x,y) = f (0,y) := by
+  exact is_const_of_deriv_eq_zero (f := fun t => f (t,y))
+    (fun t => (sliceX h t y).differentiableAt)
+    (fun t => by rw [(sliceX h t y).deriv,e]; rfl) x 0
+
+lemma pot (h : S f) (k : S g) (e : dy f = dx g) :
+    ∃ a, S a ∧ dx a = f ∧ dy a = g := by
+  obtain ⟨a,ha,ea⟩ := ix h
+  have hr : S (dy a - g) := (sy ha).sub k
+  have er : dx (dy a - g) = 0 := by
+    rw [xs (sy ha) k, commute ha,ea,e,sub_self]
+  obtain ⟨b,hb,eb⟩ := iy hr
+  let c : Coeff := fun p => b (0,p.2)
+  have hc : S c := hb.comp (contDiff_const.prodMk contDiff_snd)
+  have ex : dx c = 0 := by
+    funext ⟨x,y⟩
+    exact (sliceX hc x y).unique (hasDerivAt_const x (b (0,y)))
+  have ey : dy c = dy a - g := by
+    funext ⟨x,y⟩
+    rw [flatX hr er x y, ← eb]
+    exact (sliceY hc x y).unique (sliceY hb 0 y)
+  exact ⟨a-c,ha.sub hc,by rw [xs ha hc,ex,sub_zero,ea],
+    by rw [ys ha hc,ey,sub_sub_cancel]⟩
+
+lemma flat (h : S f) (ex : dx f = 0) (ey : dy f = 0) :
+    f = fun _ => f (0,0) := by
+  funext ⟨x,y⟩
+  rw [flatX h ex]
+  exact is_const_of_deriv_eq_zero (f := fun t => f (0,t))
+    (fun t => (sliceY h 0 t).differentiableAt)
+    (fun t => by rw [(sliceY h 0 t).deriv,ey]; rfl) y 0
+
+noncomputable def P (a b c d : ℂ) : Coeff :=
+  fun p => a + b * p.1 + c * p.2 + d * ((p.1 : ℂ)^2 + (p.2 : ℂ)^2)
+
+lemma sp (a b c d : ℂ) : S (P a b c d) := by
+  have hx : ContDiff ℝ ∞ (fun p : Plane => (p.1 : ℂ)) :=
+    Complex.ofRealCLM.contDiff.comp contDiff_fst
+  have hy : ContDiff ℝ ∞ (fun p : Plane => (p.2 : ℂ)) :=
+    Complex.ofRealCLM.contDiff.comp contDiff_snd
+  unfold S P
+  fun_prop
+
+lemma px (a b c d : ℂ) : dx (P a b c d) = P b (2*d) 0 0 := by
+  funext ⟨x,y⟩
+  apply (sliceX (sp a b c d) x y).unique
+  have t := (hasDerivAt_id' x).ofReal_comp
+  convert (((t.const_mul b).const_add a).add_const (c*y)).add
+    (((t.pow 2).add_const ((y:ℂ)^2)).const_mul d) using 1
+  · rfl
+  simp [P]
+  ring
+
+lemma py (a b c d : ℂ) : dy (P a b c d) = P c 0 (2*d) 0 := by
+  funext ⟨x,y⟩
+  apply (sliceY (sp a b c d) x y).unique
+  have t := (hasDerivAt_id' y).ofReal_comp
+  convert ((t.const_mul c).const_add (a+b*x)).add
+    (((t.pow 2).const_add ((x:ℂ)^2)).const_mul d) using 1
+  · rfl
+  simp [P]
+  ring
+
+lemma uniq (h : S f) (k : S g) (ex : dx f = dx g) (ey : dy f = dy g)
+    (e : f (0,0) = g (0,0)) : f = g := by
+  have he := flat (f := f - g) (h.sub k)
+    (by rw [xs h k,ex,sub_self]) (by rw [ys h k,ey,sub_self])
+  apply sub_eq_zero.mp
+  rw [he]
+  funext p
+  simp [e]
+
+end OMA_Helpers
+
+open OMA_Helpers
+
+theorem OMA.solution : type_of% @OMA.S_mo_265852.main := by
+  have x0 : dx 0 = 0 := by funext p; simp [dx]
+  have y0 : dy 0 = 0 := by funext p; simp [dy]
+  refine ⟨?_,?_,?_⟩
+  · intro u v hu hv
+    constructor
+    · intro he
+      have eq := sub_eq_zero.mp he
+      change dx (dx v) - dy (dy v) = dx (dy u) at eq
+      obtain ⟨t,ht,tx,ty⟩ := pot (sy hv) (show S (dx v - dy u) from (sx hv).sub (sy hu))
+        (by rw [xs (sx hv) (sy hu), ← eq, sub_sub_cancel])
+      have add : dy (t + u) = dy t + dy u := by
+        funext p
+        simp [dy,fderiv_add (diff ht p) (diff hu p)]
+      obtain ⟨a,ha,ax,ay⟩ := pot (show S (t+u) from ht.add hu) hv
+        (by rw [add,ty,sub_add_cancel])
+      obtain ⟨b,hb,bx,by'⟩ := pot hv ht tx.symm
+      obtain ⟨f,hf,fx,fy⟩ := pot ha hb (ay.trans bx.symm)
+      exact ⟨f,hf,by rw [A,fx,fy,ax,by',add_sub_cancel_left],by rw [B,fy,bx]⟩
+    · rintro ⟨f,hf,rfl,rfl⟩
+      unfold degreeTwo A B
+      rw [ys (sx (sx hf)) (sy (sy hf)), xs (sy (sx (sx hf))) (sy (sy (sy hf))),
+        ← commute (sx hf), ← commute hf, commute (sy (sy hf)), commute (sy hf),
+        commute hf, sub_self]
+  · intro w hw
+    obtain ⟨a,ha,ea⟩ := ix (show S (0 - w) from contDiff_const.sub hw)
+    obtain ⟨u,hu,eu⟩ := iy ha
+    refine ⟨u,0,hu,contDiff_const,?_⟩
+    rw [degreeTwo,B,eu,ea]
+    simp [A,x0,y0]
+  · intro f hf
+    constructor
+    · rintro ⟨ha,hb⟩
+      have eq : dx (dx f) = dy (dy f) := sub_eq_zero.mp ha
+      change dx (dy f) = 0 at hb
+      have hc := flat (sx (sx hf))
+        (by rw [eq,commute (sy hf),hb,y0])
+        (by rw [← commute (sx hf), ← commute hf,hb,x0])
+      let d := dx (dx f) (0,0) / 2
+      refine ⟨f (0,0),dx f (0,0),dy f (0,0),d,?_⟩
+      suffices f = P (f (0,0)) (dx f (0,0)) (dy f (0,0)) d from
+        fun x y => congrFun this (x,y)
+      apply uniq hf (sp _ _ _ _)
+      · rw [px]
+        apply uniq (sx hf) (sp _ _ _ _)
+        · rw [px,hc]
+          funext p
+          simp [P,d]
+          ring
+        · rw [py,← commute hf,hb]
+          funext p
+          simp [P]
+        · simp [P]
+      · rw [py]
+        apply uniq (sy hf) (sp _ _ _ _)
+        · rw [px,hb]
+          funext p
+          simp [P]
+        · rw [py,← eq,hc]
+          funext p
+          simp [P,d]
+          ring
+        · simp [P]
+      · simp [P]
+    · rintro ⟨a,b,c,d,e⟩
+      have ep : f = P a b c d := funext fun p => e p.1 p.2
+      rw [ep,A,B,px,py,px,py,px]
+      simp
+      funext p
+      simp [P]
