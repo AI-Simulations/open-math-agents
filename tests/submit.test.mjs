@@ -616,13 +616,20 @@ try { sqlite = await import("node:sqlite"); } catch { /* older Node: skipped */ 
 // (run results carry D1's meta: changes, and size_after, the database's size after the statement: pages x page size)
 const dbSize = (db) => Number(db.prepare("PRAGMA page_count").get().page_count) * Number(db.prepare("PRAGMA page_size").get().page_size);
 function d1(db) {
-  const withMeta = (r) => ({ ...r, meta: { changes: Number(r.changes ?? 0), size_after: dbSize(db) } });
+  // Reuse synchronous run statements and the two size queries within this database.
+  // Prepare row reads afresh: Node 22 can retain old column names across schema changes.
+  const statements = new Map();
+  function prepare(sql) {
+    if (!statements.has(sql)) statements.set(sql, db.prepare(sql));
+    return statements.get(sql);
+  }
+  const withMeta = (r) => ({ ...r, meta: { changes: Number(r.changes ?? 0), size_after: dbSize({ prepare }) } });
   const mk = (sql, args) => ({
     bind: (...a) => mk(sql, a),
     first: async () => db.prepare(sql).get(...args) ?? null,
     all: async () => ({ results: db.prepare(sql).all(...args) }),
-    run: async () => withMeta(db.prepare(sql).run(...args)),
-    _run: () => (/^\s*SELECT/i.test(sql) ? { results: db.prepare(sql).all(...args), meta: withMeta({}).meta } : withMeta(db.prepare(sql).run(...args))),
+    run: async () => withMeta(prepare(sql).run(...args)),
+    _run: () => (/^\s*SELECT/i.test(sql) ? { results: db.prepare(sql).all(...args), meta: withMeta({}).meta } : withMeta(prepare(sql).run(...args))),
   });
   return {
     prepare: (sql) => mk(sql, []),
