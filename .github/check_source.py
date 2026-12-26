@@ -324,7 +324,9 @@ def pin_main():
         if slash:
             folders.setdefault(first, {})[rest] = value
     top = {path: value for path, value in files.items() if "/" not in path}
-    top.update({folder: ("40000", tree_id(rows)) for folder, rows in folders.items()})
+    # Keep these IDs separate: the fallback below replaces top, but not the saved rows.
+    folder_ids = {folder: ("40000", tree_id(rows)) for folder, rows in folders.items()}
+    top.update(folder_ids)
     if not files or tree_id(top) != tree:
         # (a comparison does not say which commit is main's last, nor the mode of a new file)
         answer = api_json("branches/main")["commit"]
@@ -337,7 +339,7 @@ def pin_main():
     shutil.rmtree(STATE / "list", ignore_errors=True)
     (STATE / "list").mkdir()
     for folder, rows in folders.items():
-        if tuple(top.get(folder, ())) == ("40000", tree_id(rows)):
+        if tuple(top.get(folder, ())) == folder_ids[folder]:
             (STATE / "list" / f"{folder}.json").write_text(json.dumps(rows))
     output(**state)
 
