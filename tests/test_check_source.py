@@ -6,6 +6,7 @@ steps' PATH: a check makes no Git read of the repository. A refused read (429, 4
 again; refused to the end, it is a fault, never a rejection.
 """
 import base64
+import contextlib
 import hashlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import importlib.util
@@ -593,6 +594,21 @@ exec {sys.executable} "$@"
         self.assertTrue(os.access(self.work / "tools/new.sh", os.X_OK))
         self.assertEqual(sum(c.startswith("git/trees/") for c in self.github.calls), 2)   # main's top, and tools/
         self.assert_main()
+
+    def test_ancestor_lookups_share_a_list_only_within_one_check(self):
+        spec = importlib.util.spec_from_file_location("check_source", ROOT / ".github/check_source.py")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        module.STATE = self.tmp
+        paths = [STEP, "proofs/fixture.lean"]
+        with contextlib.chdir(self.tmp), unittest.mock.patch.object(module, "listing") as read:
+            for path in paths:
+                read.return_value = {path.split("/")[1]: ("100644", "a" * 40)}
+                with unittest.mock.patch.object(module, "tool", side_effect=[[], paths]):
+                    module.inputs(STEP)
+                read.assert_called_once_with("proofs")
+                self.assertEqual((self.tmp / "base.txt").read_text(), path + "\n")
+                read.reset_mock()
 
     def test_a_saved_list_is_not_believed(self):
         self.commit({"proofs/fixture.lean": PROOF}, "main")

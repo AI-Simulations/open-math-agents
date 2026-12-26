@@ -30,6 +30,7 @@ never held against the author.
 """
 import concurrent.futures
 import contextlib
+import functools
 import hashlib
 import http.client
 import io
@@ -736,15 +737,15 @@ def lean(commit):
     output(saved=saved)
 
 
-def on_main(path):
+def on_main(path, read=listing):
     """(mode, id) of a file of the pinned main, None when it has none there: its folder's whole list says so."""
     folder, _, name = path.partition("/")
-    return listing(folder).get(name)
+    return read(folder).get(name)
 
 
-def content(path):
+def content(path, read=listing):
     """The bytes of a file of the pinned main, None when it has none there."""
-    found = on_main(path)
+    found = on_main(path, read)
     if found is None:
         return None
     mode, sha = found
@@ -763,13 +764,17 @@ def tool(*args):
 
 
 def inputs(path):
+    # Ancestors and twins can ask for the same large folder many times.
+    # Reuse lists only within this command, for this pinned main.
+    read = functools.cache(listing)
     for folder, _ in LIBRARIES:  # tools/check.sh prepares a library only where its folder is
         os.makedirs(folder, exist_ok=True)
     for name in filter(None, tool("tools/proof_checkout.py", "--prerequisites", path)):
-        data = content(name)
+        data = content(name, read)
         if data is not None and name != path:
             write(name, data)
-    base = [name for name in filter(None, tool("tools/lint.py", "--base-paths", path)) if on_main(name) is not None]
+    read.cache_clear()  # release the prerequisite lists before loading proofs
+    base = [name for name in filter(None, tool("tools/lint.py", "--base-paths", path)) if on_main(name, read) is not None]
     (STATE / "base.txt").write_text("".join(name + "\n" for name in base))
 
 
