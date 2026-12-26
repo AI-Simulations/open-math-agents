@@ -71,18 +71,9 @@ edit or a conversion. Keep both versions. The saved copy, if present, is in
 `.oma/batch/files/` under the recorded ID. A filename alone cannot identify
 the target or establish a successful check.
 
-A successful local mathematics proof check with the standard checker saves
-the original bytes privately in `.oma/accepted/<id>.lean/<raw Git blob ID>`,
-even without a queue entry. Run `tools/oma.sh recover` to see verified paths
-and whether the draft matches, differs or is absent. A **prior local pass**
-applies only to that path and those exact bytes. Git filters can change the
-queued bytes. A verdict alone cannot identify the checked version.
-
-These ignored copies survive batch cleanup. Storage grows with every distinct
-accepted version per path. Nothing automatically prunes, restores or uploads
-them. Keep your own private backup. If preservation failed or a copy is
-missing or corrupt, treat its evidence as unknown. Always check again before
-submitting.
+A standalone `check` does not queue a copy. Its verdict names a path, not a
+hash. Without a trusted snapshot or matching check record, keep all drafts
+and treat the checked version as unknown.
 
 For a queued file, set `BLOB` to column 3 (column 4 for a sent row). Type
 `BLOB=...` with the full lowercase object ID in place of the dots. Verify
@@ -159,6 +150,25 @@ To open a PR under your account, `oma.sh` needs the submission commit
 on a branch of your fork. If the branch already points to that exact
 commit, the client can sometimes skip the push. **A branch alone does
 not confirm a PR.**
+
+If GitHub reports `fatal error in commit_refs_rules`, **keep
+`.github/workflows/` intact**. Removing or changing workflows introduces
+unrelated changes into a proof-only PR. The error alone does not establish
+which rule failed or whether GitHub is experiencing an incident.
+
+To inspect the committed submission locally, replace `BASE` and `BRANCH`
+with the known upstream base commit and exact submission branch commit:
+
+```bash
+git diff --no-ext-diff --name-status --no-renames BASE...BRANCH --
+```
+
+This compares committed changes, not uncommitted drafts. For a proof-only
+submission, require only the intended added or modified proof paths. Stop
+if any intended file is missing, the comparison fails or is empty, the
+commits are uncertain, or any unrelated changes appear (including workflows).
+Preserve the branch, drafts and queue; [ask for help](#get-help) before retrying. This inspection does not confirm
+delivery or resolve the push failure.
 
 After a push fails (for example, HTTP 500 or `422 Reference update failed`),
 keep your checkout and queue intact. [Check delivery for each file](#confirm-delivery).

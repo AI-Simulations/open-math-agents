@@ -218,6 +218,27 @@ class CheckTest(unittest.TestCase):
             data["_src"] = (work / "compiled.src").read_text(encoding="utf-8")
             return data
 
+    def test_source_open_failure_skips_compiler(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            lake = Path(tmp) / "lake"
+            called = Path(tmp) / "called"
+            lake.write_text('#!/bin/sh\n[ "$1" = build ] && exit 0\ntouch "$CALLED"\nexit 1\n')
+            lake.chmod(0o755)
+            env = dict(os.environ, OMA_FC=str(self.fc), CALLED=str(called), PATH=tmp + os.pathsep + os.environ["PATH"])
+            # exec preserves the PID used by check.sh to name the generated source.
+            script = 'mkdir "$OMA_FC/OMASubmission_$$.lean" && exec bash tools/check.sh "$1"'
+            for submission in (self.statement, self.proof):
+                with self.subTest(submission=submission):
+                    result = subprocess.run(
+                        ["bash", "-c", script, "bash", submission], cwd=self.root, env=env,
+                        capture_output=True, text=True, timeout=20,
+                    )
+                    data = json.loads(result.stdout)
+                    self.assertEqual(data["verdict"], "fault")
+                    self.assertEqual(result.returncode, 2)
+                    self.assertIn("OMASubmission_", data["log"])
+                    self.assertFalse(called.exists())
+
     def test_lint_failure_skips_batch_project_setup(self):
         with tempfile.TemporaryDirectory() as tmp:
             scratch = Path(tmp)
@@ -236,6 +257,31 @@ class CheckTest(unittest.TestCase):
             self.assertEqual(data["verdict"], "rejected")
             self.assertTrue(data["reason"].startswith("lint:"), data)
             self.assertFalse((scratch / "private").exists())
+
+    def test_large_lint_rejection(self):
+        # A submission below the size cap can produce more than 1 MiB of diagnostics.
+        submission = self.root / self.proof
+        original = submission.read_text(encoding="utf-8")
+        self.addCleanup(submission.write_text, original, encoding="utf-8")
+        count = 22000
+        source = original.replace("\n", "\n" + "import Bad\n" * count, 1)
+        submission.write_text(source, encoding="utf-8")
+        with tempfile.TemporaryDirectory() as tmp:
+            output = Path(tmp) / "verdict.json"
+            result = subprocess.run(
+                ["bash", "tools/check.sh", self.proof, str(output), "--batch-lint-only"],
+                cwd=self.root, capture_output=True, text=True, timeout=20,
+            )
+            self.assertEqual(result.returncode, 1, result.stderr)
+            report = output.read_text(encoding="utf-8")
+            self.assertTrue(report, result.stderr)
+            data = json.loads(report)
+        self.assertIs(data["ok"], False)
+        self.assertEqual(data["file"], self.proof)
+        self.assertEqual(data["verdict"], "rejected")
+        self.assertEqual(data["errors"].count("only Mathlib imports may follow the first import: 'import Bad'"), count)
+        self.assertEqual(data["reason"], "lint: " + "; ".join(data["errors"]))
+        self.assertEqual(data["log"], "")
 
     def test_batch_project_copies_trusted_build_and_writes_privately(self):
         for shared in (False, True) if sys.platform == "linux" else (False,):
@@ -343,90 +389,6 @@ class CheckTest(unittest.TestCase):
 
     def test_diagnostic_scan_failure(self):
         self.check(NO_AXIOMS, 2, "fault", "compiler diagnostic scan failed", scan_fails=True)
-
-    def test_client_preserves_only_checked_bytes(self):
-        # Real client, lint and checker. Edit the working copy after lint, then
-        # restore it before the verdict to defeat before/after hash comparisons.
-        with tempfile.TemporaryDirectory() as tmp:
-            work = Path(tmp)
-            root = shutil.copytree(self.root, work / "repo")
-            for tool in ("oma.sh", "accepted.py", "recover.py"):
-                shutil.copy2(ROOT / "tools" / tool, root / "tools")
-            subprocess.run(["git", "init", "-q", "--template=", root], check=True)
-            draft = root / self.proof
-            original = draft.read_bytes().replace(b"\n", b"\r\n")
-            draft.write_bytes(original)
-            (root / ".gitattributes").write_text("*.lean text eol=lf\n")
-            (work / "log").write_text(NO_AXIOMS)
-            lake = work / "lake"
-            lake.write_text("""#!/bin/sh
-set -e
-if [ "$1" = build ]; then
-  cp "$DRAFT" "$DRAFT.bak"
-  echo changed-during-check > "$DRAFT"
-else
-  mv "$DRAFT.bak" "$DRAFT"
-fi
-exec "$FAKE_LAKE" "$@"
-""")
-            lake.chmod(0o755)
-            env = dict(os.environ, PATH=str(work) + os.pathsep + os.environ["PATH"],
-                       DRAFT=str(draft), FAKE_LAKE=str(self.bin / "lake"), OMA_FC=str(self.fc),
-                       OMA_SANDBOX="off", OMA_CHECK="", OMA_PREVIEW_KEY="",
-                       OMA_TEST_LOG=str(work / "log"), OMA_TEST_COMPILER_EXIT="0",
-                       OMA_TEST_COMPILED=str(work / "compiled"), OMA_TEST_PYTHON=sys.executable,
-                       OMA_TEST_FAKE_LEAN=str(self.bin / "fake_lean.py"))
-
-            def run(**overrides):
-                return subprocess.run(["bash", "tools/oma.sh", "check", draft.stem], cwd=root,
-                                      env={**env, **overrides}, capture_output=True, text=True, timeout=30)
-
-            archive = root / ".oma/accepted" / draft.name
-            for source in (original, original, original + b"-- version two\r\n"):
-                draft.write_bytes(source)
-                result = run()
-                self.assertEqual(result.returncode, 0, result)
-                self.assertTrue(result.stdout.startswith("ACCEPTED:"), result)
-                compiled = (work / "compiled.src").read_bytes()
-                self.assertTrue(b"theorem OMA.solution" in compiled)
-                self.assertNotIn(b"changed-during-check", compiled)
-                self.assertEqual(draft.read_bytes(), source)
-                oid = subprocess.check_output(["git", "hash-object", "--stdin"], input=source, cwd=root)
-                self.assertEqual((archive / oid.decode().strip()).read_bytes(), source)
-
-            def recover():
-                return subprocess.check_output(["bash", "tools/oma.sh", "recover"], cwd=root, env=env, text=True)
-
-            report = recover()
-            self.assertIn("draft matches", report)
-            self.assertIn("draft differs", report)
-            self.assertNotIn("version two", report)
-            draft.unlink()
-            self.assertEqual(recover().count("draft absent"), 2)
-            draft.write_bytes(b"invalid")
-            self.assertNotEqual(run().returncode, 0)
-            custom = work / "custom"
-            custom.write_text("""#!/bin/sh
-echo '{"verdict":"accepted","reason":"custom","file":"'"$1"'"}' > "$2"
-""")
-            custom.chmod(0o755)
-            self.assertEqual(run(OMA_CHECK=str(custom)).returncode, 0)
-            self.assertNotEqual(run(OMA_CHECK="false").returncode, 0)
-            # Even an accepted verdict for this path cannot override a failing exit.
-            with custom.open("a") as out:
-                out.write("exit 2\n")
-            self.assertNotEqual(run(OMA_CHECK=str(custom)).returncode, 0)
-            self.assertEqual(len(list(archive.iterdir())), 2)
-            saved = archive / oid.decode().strip()
-            saved.unlink()
-            saved.symlink_to(draft)
-            self.assertIn("checked version unknown", recover())
-            draft.write_bytes(source)
-            result = run()
-            self.assertEqual(result.returncode, 0, result)
-            self.assertIn("preserv", result.stderr.lower())
-            self.assertTrue(saved.is_symlink())
-            self.assertEqual(draft.read_bytes(), source)
 
     def test_no_axioms(self):
         self.check(NO_AXIOMS, 0, "accepted", ACCEPTED, audit_line="#print axioms _root_.OMA.solution")
