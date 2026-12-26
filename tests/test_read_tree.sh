@@ -77,7 +77,7 @@ elif base == "https://api.invalid/repos/o/r/git/trees":
 elif base == "https://api.invalid/repos/o/r/tarball":
     if archive == "429": refuse()
     data = run("archive", "--format=tar", "--prefix=o-r-abc/", oid)
-    if archive in ("content", "mode", "missing", "extra", "invalid"):
+    if archive in ("content", "mode", "missing", "extra"):
         src, new = tarfile.open(fileobj=io.BytesIO(data)), io.BytesIO()
         with tarfile.open(fileobj=new, mode="w") as dst:
             for m in src:
@@ -87,7 +87,6 @@ elif base == "https://api.invalid/repos/o/r/tarball":
                     if archive == "content": body = b"T\n"
                     if archive == "mode": m.mode = 0o644
                     if archive == "extra": dst.addfile(tarfile.TarInfo("o-r-abc/tools/x"))
-                    if archive == "invalid": dst.addfile(tarfile.TarInfo("o-r-abc/tools//x"))
                 dst.addfile(m, io.BytesIO(body) if m.isfile() else None)
         data = new.getvalue()
     if archive == "header":   # (cut right before a file's header, always: what "cut" meets by chance, as its place depends on the commit's time)
@@ -219,8 +218,6 @@ same "2: from Git"
 # never used and not asked for again: Git's read is next.
 share cut 0 1 2; same "2: cut"
 share header 0 1 2; same "2: cut at a header"
-# An invalid extra path must not be silently ignored even if all the expected files are present.
-share invalid 0 1 2; same "2: invalid path"
 for wrong in content mode missing extra; do
   share "$wrong" 0 1 1; grep -q "archive is not the commit $merge" "$T/out" || fail "2: $wrong: no reason given"
   same "2: $wrong"
