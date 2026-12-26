@@ -79,9 +79,10 @@ check "  and, off the preview, says nothing of a preview key" "! grep -q 'X-Prev
 # A worker's send can fail after GitHub has already opened its PR.
 mkdir -p .oma/fleet/1/.oma/batch
 echo pending > .oma/fleet/1/.oma/batch/sending.tsv
-printf '#!/bin/sh\necho "HTTP 502" >&2\nexit 1\n' > .oma/fleet/1/tools/oma.sh
+printf '#!/bin/sh\necho "$OMA_AGENT/$OMA_MODEL HTTP 502" >&2\nexit 1\n' > .oma/fleet/1/tools/oma.sh
 chmod +x .oma/fleet/1/tools/oma.sh
-OUT=$(bash tools/fleet.sh stop 2>&1)
+OUT=$(env -u OMA_AGENT -u OMA_MODEL bash tools/fleet.sh stop 2>&1)
+check "stop: use the same default credit as the workers" '[[ "$OUT" == *"claude-code/unknown HTTP 502"* ]]'
 check "stop: check for delivery before retrying in the affected worker" \
   '[[ "$OUT" == *"HTTP 502"*"batch delivery unconfirmed"*"existing PR or live site receipt before"*"tools/oma.sh send in $T/repo/.oma/fleet/1/"* && "$OUT" != *"not all sent; run"* ]]'
 

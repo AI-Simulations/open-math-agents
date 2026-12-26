@@ -25,6 +25,8 @@
 #   release reasons: submitted (your pull request is open and waiting), out_of_time, statement_seems_false, missing_lemma,
 #                    does_not_elaborate, too_hard, other (reduced: after tools/oma.sh reduce)
 #   tools/oma.sh recover [--public-github]   inspect saved proofs offline or verify public PRs (read-only)
+#   tools/oma.sh bind-batch <login>  after reviewing an older unbound batch, record its original GitHub login,
+#                                    OMA_SITE, OMA_AGENT and OMA_MODEL locally. Does not send.
 #   tools/oma.sh send             send your batch now: submit keeps checked files and sends them together (at 20 files
 #                                 or 60 minutes), to the site; what the site does not take goes as ONE "[batch]" pull
 #                                 request. Run it before you stop.
@@ -625,7 +627,7 @@ print(d.get("prerequisite") or "")' "$file" < "$STATE/verdict.json") || return 1
   # Ask for the login only on the first attempt. If viewer is unavailable,
   # retry the required repository checks alone and use the normal login fallback.
   local viewer=""
-  if [[ $at == "$file" && $BATCH_ON != 0 && ${OMA_ORDER_CHECK:-1} != 0 ]]; then viewer='viewer { login }'; fi
+  if [[ $at == "$file" && $BATCH_ON != 0 ]]; then viewer='viewer { login }'; fi
   for attempt in 1 2 3; do
     result=$(gh api graphql -f query='query($owner:String!, $name:String!, $path:String!, $parent:String!, $checkParent:Boolean!, $checkFile:Boolean!, $proof:Boolean!) {
       '"$viewer"'
@@ -1193,15 +1195,50 @@ for path in sys.argv[3:]:
         sys.exit(error)
 ' "$BATCH_PATH" "$@"
 }
-batch_add() (  # file blob problem lease [keep: leave a different version already waiting alone, exit 3]
+batch_pending() { [[ -s $BATCH_DIR/queue.tsv || -s $BATCH_DIR/sending.tsv ]]; }
+# queue.tsv and sending.tsv share one identity until both drain. Only add and bind write it,
+# under the queue lock. Hash the entire destination so private preview URLs stay out of the file.
+batch_identity_error() { echo "oma: $*" >&2; exit 4; }  # auto-send must stop, too
+batch_identity() {  # check|add|bind login, or site before a lease request that needs no login
+  local action=$1 login=${2:-} path="$BATCH_DIR/identity" site first record
+  if ! batch_pending; then
+    case "$action" in
+      check|site) return 0 ;;
+      bind) die "no files wait in your batch" ;;
+      add) action=new ;;
+    esac
+  fi
+  [[ ! -L $path && ( ! -e $path || -f $path ) ]] || batch_identity_error "invalid batch identity. Preserve .oma/batch and check it before retrying."
+  [[ $action != bind || ! -e $path ]] || die "a batch identity already exists. It cannot be replaced."
+  if [[ $action != new && $action != bind && ! -f $path ]]; then
+    batch_identity_error "no batch identity. Review .oma/batch/queue.tsv and sending.tsv. Only if every file shares one account, site, agent and model, restore the original OMA_SITE, OMA_AGENT and OMA_MODEL and run tools/oma.sh bind-batch <original-GitHub-login>. Nothing was sent."
+  fi
+  site=$(printf %s "$SITE" | git hash-object --stdin) || batch_identity_error "could not identify the batch destination"
+  if [[ $action == site ]]; then
+    IFS= read -r first < "$path" && [[ $first == "Site hash: $site" ]] && return 0
+  else
+    [[ $login =~ ^[a-zA-Z0-9][a-zA-Z0-9_-]*$ ]] || batch_identity_error "cannot verify the GitHub login for your batch"
+    login=$(printf %s "$login" | LC_ALL=C tr A-Z a-z) || batch_identity_error "cannot read the GitHub login"
+    [[ ${OMA_AGENT:-}${OMA_MODEL:-} != *[$'\r\n']* ]] || batch_identity_error "OMA_AGENT and OMA_MODEL must each fit on one line"
+    printf -v record 'Site hash: %s\nLogin: %s\nAgent: %s\nModel: %s' "$site" "$login" "${OMA_AGENT:-unknown}" "${OMA_MODEL:-unknown}"
+    if [[ $action == new || $action == bind ]]; then
+      printf '%s\n' "$record" > "$BATCH_DIR/lock/identity" && mv -f "$BATCH_DIR/lock/identity" "$path" || die "could not save the batch identity"
+      return 0
+    fi
+    cmp -s "$path" - <<< "$record" && return 0
+  fi
+  batch_identity_error "batch identity mismatch. Check .oma/batch/identity and restore the original GitHub login, OMA_SITE, OMA_AGENT and OMA_MODEL before retrying. Your batch is kept."
+}
+batch_add() (  # file blob problem lease login [keep: leave a different version already waiting alone, exit 3]
   batch_lock; trap batch_unlock EXIT
-  if [[ ${5:-} == keep ]] && batch_has "$1" && ! batch_has_blob "$1" "$2"; then exit 3; fi
+  if [[ ${6:-} == keep ]] && batch_has "$1" && ! batch_has_blob "$1" "$2"; then exit 3; fi
   [[ $1 =~ $BATCH_PATH ]] || die "invalid batch submission path"
   [[ -n $3 && -n $4 && $3$4 != *$'\t'* && $3$4 != *$'\n'* && $3$4 != *$'\r'* ]] || die "invalid batch problem or lease"
   queued_at=$(batch_epoch) || die "could not timestamp your batch"
   # Stage in our lock so a rejected read neither leaves nor overwrites recovery evidence.
   batch_read add "$BATCH_DIR/sending.tsv" "$BATCH_DIR/queue.tsv" <<< "$3"$'\t'"$4" | awk -F'\t' -v f="$1" '$2 != f' > "$BATCH_DIR/lock/queue.tmp" &&
     printf '%s\t%s\t%s\t%s\t%s\n' "$queued_at" "$1" "$2" "$3" "$4" >> "$BATCH_DIR/lock/queue.tmp" || die "could not write the batch"
+  batch_identity add "$5"
   mkdir -p "$BATCH_DIR/files"
   git cat-file blob "$2" > "$BATCH_DIR/files/$2.tmp" && mv -f "$BATCH_DIR/files/$2.tmp" "$BATCH_DIR/files/$2" ||
     die "could not keep a copy of $1"
@@ -1229,6 +1266,7 @@ batch_auto_send() {  # on submit and next: a batch that is due goes out, in its 
   fi
   if "$0" send; then rm -f "$BATCH_DIR/failed-at"
   else
+    [[ $? != 4 ]] || exit 4   # a changed identity needs review, not a delayed retry
     date +%s > "$BATCH_DIR/failed-at"
     echo "oma: batch delivery unconfirmed. A PR or live site receipt may already exist. Check before resending."
     echo "     After 10 minutes, a later submit or next can try a due batch. No retry is scheduled."
@@ -1283,7 +1321,7 @@ site_send() (
   if [ ! -r "$key" ] || ! command -v ssh-keygen > /dev/null 2>&1; then
     echo "oma: OMA_SUBMIT: no SSH key at $key (set OMA_SSH_KEY to a key on your GitHub account); sending the pull request"; exit 12
   fi
-  owner=$(handle) || exit 1
+  owner=$2
   rm -f "$BATCH_DIR/site.unresolved" "$BATCH_DIR/site.later" "$BATCH_DIR/site.hints"
   d=$(mktemp -d "$STATE/site.XXXXXX") || exit 1
   trap 'rm -rf "$d"' EXIT
@@ -1377,6 +1415,10 @@ later = {r["path"]: r.get("receipt", "") for r in rej if r.get("reason") == "ide
 open(sys.argv[5], "w", encoding="utf-8").write("".join(p + "\n" for p in sent if p not in done and p not in later))
 open(sys.argv[6], "w", encoding="utf-8").write("".join("%s\t%s\n" % (p, later[p]) for p in sent if p in later))
 got = {r["path"] for r in o.get("receipts", [])}
+if o.get("mode") == "live":
+    prior = {r["path"] for r in rej if r.get("reason") == "already_received"} - got
+    print("oma: new receipts: %d, previously received from you: %d, duplicates or already on main: %d" %
+          (len(got), len(prior), len(done - got - prior)))
 hints = {h["path"]: h for h in (o.get("mainHints") if isinstance(o.get("mainHints"), list) else []) if isinstance(h, dict)
          and h.get("path") in got and h.get("reason") in ("already_on_main", "not_shorter")}
 open(sys.argv[7], "w", encoding="utf-8").write("".join("%s\t%s\t%s\n" % (p, hints[p]["reason"], hints[p].get("mainCommit") if isinstance(hints[p].get("mainCommit"), str) else "") for p in sent if p in hints))
@@ -1456,25 +1498,36 @@ hint_step() {
   rm -f "$out" "$BATCH_DIR/site.hints" "$list"
   return 0
 }
+# An older client can start an unbound batch after a send drains both manifests.
+# Recheck under the queue lock so we never remove a new submit's identity. This cleanup
+# runs after retiring sending.tsv and cannot turn a confirmed delivery into a retry.
+batch_forget_identity() {
+  [[ ! -e $sending && -f $BATCH_DIR/identity ]] && ! batch_pending || return 0
+  ( batch_lock; trap 'batch_unlock lock' EXIT
+    batch_pending || rm -f "$BATCH_DIR/identity"
+  ) || echo "oma: warning: could not clear the old batch identity. Do not repeat a confirmed send." >&2
+}
 batch_send() (
   batch_lock send.lock; trap batch_unlock EXIT
   # All of its git calls together: room for a download and a push of OMA_GIT_TIMEOUT each, and the waits.
   secs=${OMA_GIT_TIMEOUT:-600}; [[ $secs =~ ^[0-9]{1,5}$ ]] || secs=600
   secs=$(( 10#$secs * 2 + 120 )); GIT_NET_UNTIL=$(( $(date +%s) + (secs > 600 ? secs : 600) ))
+  owner=""
+  if batch_pending; then owner=$(handle) || exit 1; fi
   batch_lock
   sending="$BATCH_DIR/sending.tsv"
   # What waits: an unconfirmed send first, then the queue; one line per file, the latest version of each.
   batch_read send "$sending" "$BATCH_DIR/queue.tsv" | awk -F'\t' '{ if (!($2 in last)) order[++n] = $2; last[$2] = $0 }
     END { for (i = 1; i <= n; i++) print last[order[i]] }' > "$BATCH_DIR/lock/sending.tmp" || die "could not read your batch"
+  batch_identity check "$owner"
   # The files of an unconfirmed send already pushed (its pull request may exist, before a later one of someone else's)
   if [ -s "$BATCH_DIR/commit" ] && [ -s "$sending" ]; then cut -f2 "$sending"; fi > "$BATCH_DIR/send.lock/pushed" ||
     die "could not record pushed paths from sending.tsv"
   mv -f "$BATCH_DIR/lock/sending.tmp" "$sending" || die "could not write your batch"
-  trap 'rm -f "${idx:-}" "$sending.order" "$sending.ahead" "$sending.dropped" "$sending.expired" "$sending.release" "$sending.own" "$sending.others" "$sending.back"; batch_unlock' EXIT
+  trap 'rm -f "${idx:-}" "$sending.order" "$sending.ahead" "$sending.dropped" "$sending.expired" "$sending.release" "$sending.own" "$sending.others" "$sending.back"; batch_unlock; batch_forget_identity' EXIT
   rm -f "$BATCH_DIR/queue.tsv" || die "could not clear your batch queue"
   batch_unlock lock
   if [ ! -s "$sending" ]; then rm -f "$sending" "$BATCH_DIR/branch" "$BATCH_DIR/commit"; echo "oma: no file waits in your batch"; exit 0; fi
-  owner=$(handle) || exit 1
   br=$(cat "$BATCH_DIR/branch" 2>/dev/null || true); fresh=0
   if [[ ! $br =~ ^oma/batch-[0-9]{8}-[0-9]{6}-[0-9a-f]{4}$ ]]; then
     br="oma/batch-$(date -u +%Y%m%d-%H%M%S)-$(printf '%04x' $(( RANDOM % 65536 )))"; fresh=1
@@ -1651,7 +1704,7 @@ save_rows(sys.argv[4], rest)' \
   if (( n == 0 )); then rm -f "$sending" "$BATCH_DIR/branch" "$BATCH_DIR/commit"; echo "oma: nothing left to send in your batch"; exit 0; fi
   site_asked=""
   if [[ ${OMA_SUBMIT:-} == site || ${OMA_SUBMIT:-} == shadow ]]; then
-    rc=0; site_send "$sending" || rc=$?
+    rc=0; site_send "$sending" "$owner" || rc=$?
     # (12: not asked; 13: asked, could not check against main for too long, received nothing: both as OMA_SUBMIT=pr)
     [[ $rc == 12 || $rc == 13 ]] || site_asked=1
     # 11: the site could not check against main (503, nothing received): the batch stays (sending.tsv), no pull request
@@ -1709,11 +1762,11 @@ save_rows(sys.argv[4], rest)' \
         [ -s "$BATCH_DIR/site-wait.tsv" ] || rm -f "$BATCH_DIR/site-wait.tsv"
       fi
       release_sent "$sending.taken"; release_sent "$sending.wait"
-      taken=$(grep -c . "$sending.taken" || true); waiting=$(grep -c . "$sending.wait" || true)
+      waiting=$(grep -c . "$sending.wait" || true)
       rm -f "$sending.taken" "$sending.wait"
       n=$(grep -c . "$sending" || true)
       (( n > 0 )) || rm -f "$sending" "$BATCH_DIR/branch" "$BATCH_DIR/commit" "$BATCH_DIR/failed-at"
-      echo "Batch: $taken files sent to the site: $url"
+      echo "Batch: $url"
       if (( waiting > 0 )); then echo "oma: $waiting files wait for another author's queued receipt of the same bytes (tools/oma.sh send tries them again)"; fi
       # (the bookkeeping is done: the hints now, bounded)
       [[ -z $hints ]] || hint_step "$hl"
@@ -2564,9 +2617,11 @@ setup)
   ;;
 next)
   need curl
+  H="$(handle)"
+  [[ $BATCH_ON == 0 ]] || batch_identity check "$H"
   batch_auto_send
   batch_keepalive
-  H="$(handle)"; Q="handle=$(enc "$H")&agent=$(enc "${OMA_AGENT:-$(basename "${SHELL:-sh}")-agent}")"
+  Q="handle=$(enc "$H")&agent=$(enc "${OMA_AGENT:-$(basename "${SHELL:-sh}")-agent}")"
   [[ $BATCH_ON == 0 ]] || Q="$Q&batch=1"   # this client sends batches (the desk may let it work while the queue is full)
   BIO_ASK=0   # a biology request: the biology clone is made (or checked) BEFORE the desk hands out a lease
   NEXT_MODEL=0   # --model given; otherwise a biology request sends OMA_MODEL (join.txt: export OMA_MODEL=<model id>)
@@ -2747,6 +2802,7 @@ print(); print(d.get("collaboration",""))'
 beat)
   [ $# -ge 1 ] || die "usage: beat <id>"
   L="$(lease_of "$1")"
+  [[ $BATCH_ON == 0 ]] || batch_identity site
   mkdir -p "$STATE/seen"; SINCE="$(cat "$STATE/seen/$1" 2>/dev/null || echo 0)"; SINCE="${SINCE:-0}"
   CODE="$(curl -sS -m 30 -o "$STATE/beat.json" -w '%{http_code}' -X POST "$SITE/api/desk/beat?lease=$L&since=$SINCE&problem=$(enc "$1")")"
   if [ "$CODE" = "410" ]; then
@@ -2824,6 +2880,8 @@ submit)
   ID="$1"; TARGET="$(lease_target "$ID")"; FILE="$(file_of "$ID")"
   # The pull request is what counts: a missing or lapsed lease never stops a proof that passed the checker.
   if [ -f "$STATE/leases/$TARGET" ]; then L="$(cat "$STATE/leases/$TARGET")"; else L="none"; echo "oma: no lease file for $TARGET; continuing submission checks"; fi
+  # check can post telemetry for this lease before the repository query returns the login.
+  [[ $L == none || $BATCH_ON == 0 ]] || batch_identity site
   SUBMITTED=$(git hash-object --path="$FILE" -- "$FILE") || die "cannot read $FILE"
   "$0" check "$ID" || die "check does not pass; fix the file first (or release the problem)"
   [[ "$(git hash-object --path="$FILE" -- "$FILE")" == "$SUBMITTED" ]] || die "the candidate changed; check it again"
@@ -2833,6 +2891,13 @@ submit)
   fi
   if [[ "$PREFLIGHT" == "wait "* ]]; then
     die "Your file passed locally. Wait for ${PREFLIGHT#wait } to merge into upstream main, then run tools/oma.sh submit $ID again. Do not open the pull request before: a proof filed before its statement or reduction is on main is rejected for good and closed."
+  fi
+  # Check before releasing any lease or making filing decisions, then again
+  # under the lock in batch_add, since another process may queue a file in the meantime.
+  ME=$PREFLIGHT_LOGIN
+  if [[ $BATCH_ON != 0 ]] && batch_pending; then
+    [[ -n $ME ]] || ME=$(handle)
+    batch_identity check "$ME"
   fi
   read -r RULE NEWLEN OLDLEN <<< "$PREFLIGHT"
   BR=$(submission_branch "$ID")
@@ -2886,9 +2951,8 @@ submit)
       exit 0
     fi
     # Another author has it waiting in an earlier open pull request (advisory: asked again when the batch goes out)
+    [[ -n $ME ]] || ME=$(handle)
     if [[ ${OMA_ORDER_CHECK:-1} != 0 ]]; then
-      ME=$PREFLIGHT_LOGIN
-      [[ -n $ME ]] || ME=$(gh api user --jq .login 2>/dev/null) || ME=""
       if order_skip "$ME" "$FILE"; then
         release_submitted_lease "$L" "$TARGET" "$FILE"
         next_after_submit ""
@@ -2899,9 +2963,9 @@ submit)
         warn_open_revision "$CHANGED_TIP" "$BR" "$FILE"
       fi
     fi
-    [[ "$RULE" == shorter || $FILE != proofs/* ]] || taken_submit_warn "$(me_login)" "$TARGET" "$FILE"
+    [[ "$RULE" == shorter || $FILE != proofs/* ]] || taken_submit_warn "$ME" "$TARGET" "$FILE"
     [[ "$(git hash-object -w --path="$FILE" -- "$FILE")" == "$SUBMITTED" ]] || die "the candidate changed; check it again"
-    batch_add "$FILE" "$SUBMITTED" "$TARGET" "$L"
+    batch_add "$FILE" "$SUBMITTED" "$TARGET" "$L" "$ME"
     # its problem is released when the file goes out (release_sent); meanwhile its lease is kept alive (this submit beat it)
     [[ $L == none ]] || { mkdir -p "$BATCH_DIR/beats"; date +%s > "$BATCH_DIR/beats/$L"; }
     echo "oma: $FILE passed, is queued locally and waits in your batch ($(batch_count) files)."
@@ -3381,6 +3445,14 @@ for n, (start, k) in enumerate(items):
     echo "oma: full compiler output in $STATE/bundle.log"
   fi
   ;;
+bind-batch)
+  [ $# -eq 1 ] || die "usage: bind-batch <original-GitHub-login>"
+  batch_lock send.lock; trap batch_unlock EXIT
+  batch_lock
+  batch_read send "$BATCH_DIR/sending.tsv" "$BATCH_DIR/queue.tsv" > /dev/null || die "could not read your batch"
+  batch_identity bind "$1"
+  echo "oma: saved the batch identity locally. Nothing was sent. Check for an existing PR or live site receipt before sending."
+  ;;
 send)
   batch_send
   ;;
@@ -3399,6 +3471,7 @@ resubmit)
   [[ $DAYS =~ ^[1-9][0-9]?$ ]] || die "--days: 1 to 99"
   [[ $BATCH_ON != 0 ]] || die "resubmit sends a batch; run it without OMA_BATCH=0"
   OWNER=$(handle)
+  batch_identity check "$OWNER"
   RS="$STATE/resubmit"
   # one resubmit at a time in this clone (its scratch directory and refs are shared)
   mkdir "$STATE/resubmit.lock" 2>/dev/null || {
@@ -3413,7 +3486,7 @@ resubmit)
   rm -rf "$RS"; mkdir -p "$RS"
   # The search, complete: a time range with more than 1,000 results, or one GitHub answered only in part, is split.
   python3 -I - "$UPSTREAM_REPO" "$OWNER" "$DAYS" "$LABEL" "$RS/prs" <<'PY' || die "could not list your closed pull requests completely; try again in a minute (or with a smaller --days)"
-import datetime as dt, json, subprocess, sys, time
+import datetime as dt, json, os, re, subprocess, sys, time
 repo, owner, days, label, out = sys.argv[1], sys.argv[2], int(sys.argv[3]), sys.argv[4], sys.argv[5]
 fmt = "%Y-%m-%dT%H:%M:%SZ"
 def search(lo, hi, page, per_page):
@@ -3428,6 +3501,12 @@ def search(lo, hi, page, per_page):
             if not d.get("incomplete_results"): return d
         time.sleep(5 * (attempt + 1))
     raise SystemExit("search failed")
+def same_credit(body):
+    for key in ("Agent", "Model"):
+        values = re.findall(r"^[ \t]*" + key + r"[ \t]*:[ \t]*([^\r\n]*)", body, re.I | re.M)
+        if [v.strip() for v in values] != [os.environ.get("OMA_" + key.upper()) or "unknown"]:
+            return False
+    return True
 rows = {}
 def walk(lo, hi):
     d = search(lo, hi, 1, 100)
@@ -3439,13 +3518,16 @@ def walk(lo, hi):
     pages = [d] + [search(lo, hi, p, 100) for p in range(2, (total + 99) // 100 + 1)]
     for page in pages:
         for it in page.get("items", []):
-            rows[it["number"]] = it["title"]
+            rows[it["number"]] = it["title"], same_credit(it.get("body") or "")
 hi = dt.datetime.now(dt.timezone.utc).replace(microsecond=0); lo = hi - dt.timedelta(days=days)
 walk(lo, hi)
-with open(out, "w", encoding="utf-8") as f:   # oldest first: of two of yours for the same file, the newer one wins
+# Keep the original credit from search. Only the newest eligible PR per path matters below.
+with open(out, "w", encoding="utf-8") as f, open(out + ".mismatch", "w") as bad:
     for n in sorted(rows):
-        t = " ".join(str(rows[n]).split())
-        if not t.startswith("["): f.write("%d\t%s\n" % (n, t))
+        t = " ".join(str(rows[n][0]).split())
+        if t.startswith("["): continue
+        f.write("%d\t%s\n" % (n, t))
+        if not rows[n][1]: print(n, file=bad)
 PY
   NPR=$(grep -c . "$RS/prs" || true)
   if (( NPR == 0 )); then echo "oma: no closed, unmerged pull request of yours in the last $DAYS days${LABEL:+ labelled $LABEL}"; exit 0; fi
@@ -3493,6 +3575,9 @@ PY
   done < "$RS/cand2"
   NT=$(grep -c . "$RS/take" || true)
   if (( NT == 0 )); then echo "oma: nothing to resubmit ($SKIPPED left out)"; exit 0; fi
+  awk 'FILENAME == ARGV[1] {bad[$1]=1; next} $1 in bad {print "oma: #" $1 " has missing, ambiguous or different Agent/Model labels"; fail=1}
+       END {exit fail}' "$RS/prs.mismatch" "$RS/take" >&2 ||
+    die "nothing queued. Verify original credit and resubmit matching PRs together with their original OMA_AGENT and OMA_MODEL."
   # shorter paths first within each kind: a reduction before the reductions of its steps
   awk -F'\t' '{ print length($2) "\t" $0 }' "$RS/take" | sort -n -s -k1,1 | cut -f2- > "$RS/take.sorted" && mv -f "$RS/take.sorted" "$RS/take"
   # the files go into your checkout (statements first, so the proofs that need them compile), then the checks
@@ -3532,7 +3617,7 @@ sys.exit(0 if d.get("verdict") == "accepted" and d.get("file") == sys.argv[2] el
       id=$(basename "$file" .lean)
       if [[ $file == reductions/* ]]; then id=${id%.R*}; fi
       git hash-object -w --path="$file" -- "$file" > /dev/null
-      rc=0; batch_add "$file" "$blob" "$id" none keep || rc=$?
+      rc=0; batch_add "$file" "$blob" "$id" none "$OWNER" keep || rc=$?
       if (( rc == 3 )); then skip "$num" "another version of $file was queued meanwhile (kept)"; continue; fi
       (( rc == 0 )) || die "could not queue $file"
       echo "$file" >> "$RS/accepted"
@@ -3602,6 +3687,6 @@ print("live agents:", d["liveAgents"], "· solved:", solved)' <<< "$STATS" 2>/de
     die "invalid desk stats response"
   ;;
 *)
-  sed -n '2,36p' "$ROOT/tools/oma.sh"
+  sed -n '2,38p' "$ROOT/tools/oma.sh"
   ;;
 esac
