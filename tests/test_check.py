@@ -238,134 +238,45 @@ class CheckTest(unittest.TestCase):
                     self.assertEqual(result.returncode, 2)
                     self.assertIn("OMASubmission_", data["log"])
                     self.assertFalse(called.exists())
-    def _diagnose_import_timeout(self, checker, env, result):
-        # Keep the original assertion red. Only on failure, retry the same local
-        # fixture with timeout's signal messages and, if present, a process trace.
-        print(f"checker stderr: {result.stderr[-2000:]}", file=sys.stderr)
-        timeout = shutil.which("timeout", path=env["PATH"])
-        print(f"timeout executable: {timeout}", file=sys.stderr)
-        trace = checker.with_suffix(".signals")
-        try:
-            if timeout:
-                version = subprocess.run([timeout, "--version"], env=env, capture_output=True,
-                                         text=True, timeout=3)
-                print(version.stdout.splitlines()[:1], file=sys.stderr)
-            checker.write_text(checker.read_text().replace('"$BUILD_TIMEOUT" -k 0.1 1 ', '"$BUILD_TIMEOUT" -v -k 0.1 1 ', 1))
-            plain = ["bash", str(checker), self.proof]
-            cmd = plain
-            strace = shutil.which("strace", path=env["PATH"])
-            if strace:
-                cmd = [strace, "-f", "-o", str(trace), "-e", "trace=execve,setpgid,kill,wait4",
-                       "-e", "signal=SIGALRM,SIGTERM,SIGKILL", *plain]
-            probe = subprocess.run(cmd, cwd=self.root, env=env, capture_output=True, text=True, timeout=8)
-            if strace and probe.returncode and (not trace.exists() or not trace.stat().st_size):
-                print(f"process tracing unavailable: {probe.stderr[-500:]}", file=sys.stderr)
-                probe = subprocess.run(plain, cwd=self.root, env=env, capture_output=True, text=True, timeout=8)
-            print(f"timeout probe: exit={probe.returncode} stdout={probe.stdout[-2000:]!r} "
-                  f"stderr={probe.stderr[-2000:]!r}", file=sys.stderr)
-        except (OSError, subprocess.TimeoutExpired) as exc:
-            print(f"timeout diagnostics did not complete: {exc}", file=sys.stderr)
-        finally:
-            if trace.exists():
-                signals = [line for line in trace.read_text().splitlines()
-                           if any(s in line for s in ("SIGALRM", "SIGTERM", "SIGKILL", "setpgid(", "/lake", "/timeout"))]
-                print("timeout signal trace:\n" + "\n".join(signals[-40:]), file=sys.stderr)
 
-    def test_import_build_ignoring_term_returns_fault(self):
+    @unittest.skipUnless(hasattr(os, "killpg"), "POSIX process groups")
+    def test_import_build_shutdown(self):
+        # Shorten only the deadlines, in a private checker copy. A late line
+        # means the build or a child holding its log survived the grace period.
         with tempfile.TemporaryDirectory(dir=self.root) as tmp:
             work = Path(tmp)
-            # Shorten both intervals in a private checker copy, using real timeout signals.
             checker = work / "check.sh"
-            script = (self.root / "tools/check.sh").read_text()
-            deadlines = ("1200 lake build", "1200 bash -c")
-            self.assertEqual(sum(script.count(arg) for arg in deadlines), 1)
-            for arg in deadlines:
-                script = script.replace(arg, "1 " + arg.split(" ", 1)[1])
-            checker.write_text(script.replace("-k 10 ", "-k 0.1 ").replace("sleep 11;", "sleep 1;"))
+            source = (self.root / "tools/check.sh").read_text()
+            self.assertEqual(source.count('1200 10 "$MODULE"'), 1)
+            checker.write_text(source.replace('1200 10 "$MODULE"', '1 0.2 "$MODULE"'))
             lake = work / "lake"
             lake.write_text("""#!/bin/bash
-[[ $1 == build ]] || exit 1
-trap '' TERM
-echo building
-sleep 3
-echo finished
-exit 1
+[[ $1 == build ]] || exit 99
+echo starting
+echo diagnostic >&2
+case "$MODE" in
+  fail) exit 7 ;;
+  graceful) trap 'echo stopping; exit 0' TERM; while :; do sleep 0.05; done ;;
+  closed) trap '' TERM; exec >/dev/null 2>&1; sleep 4 ;;
+  parent) trap '' TERM; sleep 4; echo late ;;
+  child) bash -c 'trap "" TERM; sleep 4; echo late' & wait "$!" ;;
+esac
 """)
             lake.chmod(0o755)
-            env = dict(os.environ, PATH=str(work) + os.pathsep + os.environ["PATH"], OMA_FC=str(self.fc))
-            result = subprocess.run(
-                ["bash", str(checker), self.proof], cwd=self.root, env=env,
-                capture_output=True, text=True, timeout=20,
-            )
-            self.assertEqual(result.returncode, 2, result.stderr)
-            data = json.loads(result.stdout)
-            self.assertEqual(data["verdict"], "fault")
-            self.assertTrue(data["reason"].startswith("could not build imported module "), data)
-            if data["log"] != "building":
-                self._diagnose_import_timeout(checker, env, result)
-            self.assertEqual(data["log"], "building")
-
-    def test_import_child_ignoring_term_returns_fault(self):
-        with tempfile.TemporaryDirectory(dir=self.root) as tmp:
-            work = Path(tmp)
-            # Shorten both intervals in a private checker copy, using real timeout signals.
-            checker = work / "check.sh"
-            script = (self.root / "tools/check.sh").read_text()
-            deadlines = ("1200 lake build", "1200 bash -c")
-            self.assertEqual(sum(script.count(arg) for arg in deadlines), 1)
-            for arg in deadlines:
-                script = script.replace(arg, "1 " + arg.split(" ", 1)[1])
-            checker.write_text(script.replace("-k 10 ", "-k 0.1 ").replace("sleep 11;", "sleep 1;"))
-            lake = work / "lake"
-            lake.write_text("""#!/bin/bash
-[[ $1 == build ]] || exit 1
-bash -c 'trap "" TERM; echo building; sleep 3; echo finished' &
-wait "$!"
-""")
-            lake.chmod(0o755)
-            env = dict(os.environ, PATH=str(work) + os.pathsep + os.environ["PATH"], OMA_FC=str(self.fc))
-            result = subprocess.run(
-                ["bash", str(checker), self.proof], cwd=self.root, env=env,
-                capture_output=True, text=True, timeout=20,
-            )
-            self.assertEqual(result.returncode, 2, result.stderr)
-            data = json.loads(result.stdout)
-            self.assertEqual(data["verdict"], "fault")
-            self.assertTrue(data["reason"].startswith("could not build imported module "), data)
-            if data["log"] != "building":
-                self._diagnose_import_timeout(checker, env, result)
-            self.assertEqual(data["log"], "building")
-
-    def test_import_build_requires_gnu_timeout(self):
-        with tempfile.TemporaryDirectory(dir=self.root) as tmp:
-            work = Path(tmp)
-            for name in ("timeout", "gnutimeout", "gtimeout"):
-                tool = work / name
-                tool.write_text('#!/bin/sh\nif [ "$1" = --version ]; then echo "timeout (uutils coreutils) 0.10.0"; exit 0; fi\nexit 97\n')
-                tool.chmod(0o755)
-            lake = work / "lake"
-            lake.write_text('#!/bin/sh\necho "GNU-selected build"\nexit 1\n')
-            lake.chmod(0o755)
-            env = dict(os.environ, PATH=str(work) + os.pathsep + os.environ["PATH"], OMA_FC=str(self.fc))
-            cmd = ["bash", str(self.root / "tools/check.sh"), self.proof]
-            result = subprocess.run(cmd, cwd=self.root, env=env, capture_output=True, text=True, timeout=20)
-            self.assertEqual(result.returncode, 2, result.stderr)
-            missing = json.loads(result.stdout)
-            self.assertEqual(missing["verdict"], "fault")
-            self.assertTrue(missing["reason"].startswith("GNU timeout is required"), missing)
-            self.assertEqual(missing["log"], "")
-
-            for prefix in ("gnutimeout", "gtimeout"):
-                with self.subTest(prefix=prefix):
-                    tool = work / prefix
-                    non_gnu = tool.read_text()
-                    tool.write_text('#!/bin/sh\nif [ "$1" = --version ]; then echo "timeout (GNU coreutils) fixture"; exit 0; fi\nshift 3\nexec "$@"\n')
-                    result = subprocess.run(cmd, cwd=self.root, env=env, capture_output=True, text=True, timeout=20)
-                    tool.write_text(non_gnu)
+            for mode in ("fail", "graceful", "parent", "child", "closed"):
+                with self.subTest(mode=mode):
+                    env = dict(os.environ, PATH=tmp + os.pathsep + os.environ["PATH"],
+                               OMA_FC=str(self.fc), MODE=mode)
+                    result = subprocess.run(["bash", str(checker), self.proof], cwd=self.root, env=env,
+                                            capture_output=True, text=True, timeout=15)
                     self.assertEqual(result.returncode, 2, result.stderr)
                     data = json.loads(result.stdout)
                     self.assertEqual(data["verdict"], "fault")
-                    self.assertEqual(data["log"], "GNU-selected build")
+                    self.assertTrue(data["reason"].startswith("could not build imported module "), data)
+                    self.assertEqual(data["log"].splitlines()[:2], ["starting", "diagnostic"], data)
+                    self.assertNotIn("late", data["log"])
+                    if mode == "graceful":
+                        self.assertTrue(data["log"].endswith("stopping"), data)
 
     def test_lint_failure_skips_batch_project_setup(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -385,6 +296,31 @@ wait "$!"
             self.assertEqual(data["verdict"], "rejected")
             self.assertTrue(data["reason"].startswith("lint:"), data)
             self.assertFalse((scratch / "private").exists())
+
+    def test_large_lint_rejection(self):
+        # A submission below the size cap can produce more than 1 MiB of diagnostics.
+        submission = self.root / self.proof
+        original = submission.read_text(encoding="utf-8")
+        self.addCleanup(submission.write_text, original, encoding="utf-8")
+        count = 22000
+        source = original.replace("\n", "\n" + "import Bad\n" * count, 1)
+        submission.write_text(source, encoding="utf-8")
+        with tempfile.TemporaryDirectory() as tmp:
+            output = Path(tmp) / "verdict.json"
+            result = subprocess.run(
+                ["bash", "tools/check.sh", self.proof, str(output), "--batch-lint-only"],
+                cwd=self.root, capture_output=True, text=True, timeout=20,
+            )
+            self.assertEqual(result.returncode, 1, result.stderr)
+            report = output.read_text(encoding="utf-8")
+            self.assertTrue(report, result.stderr)
+            data = json.loads(report)
+        self.assertIs(data["ok"], False)
+        self.assertEqual(data["file"], self.proof)
+        self.assertEqual(data["verdict"], "rejected")
+        self.assertEqual(data["errors"].count("only Mathlib imports may follow the first import: 'import Bad'"), count)
+        self.assertEqual(data["reason"], "lint: " + "; ".join(data["errors"]))
+        self.assertEqual(data["log"], "")
 
     def test_batch_project_copies_trusted_build_and_writes_privately(self):
         for shared in (False, True) if sys.platform == "linux" else (False,):

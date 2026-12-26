@@ -42,7 +42,16 @@ fi
 # to make python fail to start, leaving an empty verdict ("checker produced no verdict") for a proof that just failed.
 emit() { local L="${3:-}"; [ "${#L}" -le 6000 ] || L="${L: -6000}"
   python3 -I -c 'import json,sys; d=json.loads(sys.argv[1]); d.update(verdict=sys.argv[2], reason=sys.argv[3], log=sys.argv[4][-6000:]); print(json.dumps(d, ensure_ascii=False))' "$LINT" "$1" "$2" "$L" > "$OUT"; }
-if [ $LINT_OK -ne 0 ]; then emit rejected "lint: $(python3 -I -c 'import json,sys;print("; ".join(json.loads(sys.argv[1])["errors"]))' "$LINT")"; exit 1; fi
+if [ $LINT_OK -ne 0 ]; then
+  # Both the lint report and the joined reason can exceed the OS argument limit.
+  printf '%s' "$LINT" | python3 -I -c '
+import json, sys
+d = json.load(sys.stdin)
+d.update(verdict="rejected", reason="lint: " + "; ".join(d["errors"]), log="")
+print(json.dumps(d, ensure_ascii=False))
+' > "$OUT"
+  exit 1
+fi
 if [[ ${3:-} == --batch-lint-only ]]; then
   printf '%s\n' "$LINT" > "$OUT"
   exit $?
@@ -149,31 +158,67 @@ if [ "$MODULE" != "Mathlib" ]; then
   # minutes when formal-conjectures' libraries come prebuilt, as in CI). 20 minutes, so that with the 30 for the
   # submission itself a check ends with a verdict inside its job's 60-minute limit.
   lap build
-  # uutils timeout can leave children alive after --kill-after. Use GNU
-  # coreutils for this build only (distros and Homebrew use different names).
-  BUILD_TIMEOUT=
-  for timer in timeout gnutimeout gtimeout; do
-    path=$(command -v "$timer") || continue
-    version=$("$path" --version 2>/dev/null) || continue
-    case "$version" in
-      "timeout (GNU coreutils)"*|"gnutimeout (GNU coreutils)"*|"gtimeout (GNU coreutils)"*)
-        BUILD_TIMEOUT=$path
-        break ;;
-    esac
-  done
-  if [[ -z "$BUILD_TIMEOUT" ]]; then
-    emit fault "GNU timeout is required to build imported module $MODULE"
-    exit 2
-  fi
-  # Keep timeout's monitored process alive through escalation if Lake exits on
-  # TERM while a child still holds the build pipe open. Healthy builds exit with
-  # Lake's status; the sleep runs only after TERM.
-  LOG="$("$BUILD_TIMEOUT" -k 10 1200 bash -c '
-    on_term() { trap "" TERM; sleep 11; }
-    trap on_term TERM
-    lake build "$1" &
-    wait "$!"
-  ' lake-build "$MODULE" 2>&1)" || { emit fault "could not build imported module $MODULE" "$LOG"; exit 2; }
+  # GNU and uutils timeout differ on killing children after Lake exits. Give the
+  # build its own process group and include draining its log in the deadline.
+  LOG="$(python3 -I -c '
+import os, select, signal, subprocess, sys, time
+from contextlib import suppress
+
+limit, grace, module = sys.argv[1:]
+cmd = ["lake", "build", module]
+if not hasattr(os, "killpg"):  # Preserve the native Windows path.
+    sys.exit(subprocess.call(["timeout", limit, *cmd]))
+
+def cancel(sig, frame):
+    raise SystemExit(128 + sig)
+
+def send(sig):
+    try:
+        os.killpg(build.pid, sig)
+    except ProcessLookupError:
+        pass
+    except PermissionError:
+        # macOS can return EPERM for an already exited group.
+        if build.poll() is None:
+            raise
+
+def drain(end):
+    while True:
+        left = end - time.monotonic()
+        if left <= 0 or not select.select([build.stdout], [], [], left)[0]:
+            return False
+        chunk = os.read(build.stdout.fileno(), 65536)
+        if not chunk:
+            return True
+        log.extend(chunk)
+        del log[:-24000]  # emit keeps at most 6000 characters, up to 4 bytes each
+
+log = bytearray()
+status = 124
+build = subprocess.Popen(cmd, start_new_session=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+try:
+    for sig in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
+        signal.signal(sig, cancel)
+    end = time.monotonic() + float(limit)
+    if drain(end):
+        with suppress(subprocess.TimeoutExpired):
+            status = build.wait(timeout=max(0, end - time.monotonic()))
+    if build.returncode is None:
+        send(signal.SIGTERM)
+        end = time.monotonic() + float(grace)
+        # Keep the leader unreaped through escalation. A child can close its
+        # output and ignore TERM even when Lake itself exits immediately.
+        if drain(end):
+            time.sleep(max(0, end - time.monotonic()))
+finally:
+    if build.returncode is None:
+        send(signal.SIGKILL)
+        with suppress(subprocess.TimeoutExpired):
+            build.wait(timeout=1)
+if status:
+    sys.stdout.buffer.write(log)
+sys.exit(status)
+' 1200 10 "$MODULE" 2>&1)" || { emit fault "could not build imported module $MODULE" "$LOG"; exit 2; }
 fi
 lap lean
 SUB="OMASubmission_$$.lean"
