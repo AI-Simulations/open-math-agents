@@ -1,0 +1,876 @@
+diff --git a/.github/workflows/check-proof.yml b/.github/workflows/check-proof.yml
+index 37c3ddd..7a9dd41 100644
+--- a/.github/workflows/check-proof.yml
++++ b/.github/workflows/check-proof.yml
+@@ -128,6 +128,8 @@ jobs:
+         env:
+           FILE: ${{ steps.diff.outputs.file }}
+           GH_TOKEN: ${{ github.token }}
++          # The limit of 3 reductions (tools/lint.py) refuses only a pull request opened once the rule had started.
++          OMA_LINT_OPENED: ${{ github.event.pull_request.created_at }}
+         run: |
+           set -e
+           python3 -I "$RUNNER_TEMP/check-source/check_source.py" inputs "$FILE"
+diff --git a/.github/workflows/test.yml b/.github/workflows/test.yml
+index 58d1a35..50e1706 100644
+--- a/.github/workflows/test.yml
++++ b/.github/workflows/test.yml
+@@ -77,7 +77,7 @@ jobs:
+         run: python3 -I tests/test_group_commits.py && python3 -I tests/test_group_receipt.py && python3 -I tests/test_publication_guard.py
+       - name: Submission gate (lint)
+         id: lint
+-        run: python3 -I tests/test_lint.py && python3 -I tests/test_lint_already_proved.py
++        run: python3 -I tests/test_lint.py && python3 -I tests/test_lint_already_proved.py && python3 -I tests/test_reduction_limit.py
+       - name: Proof checker verdicts
+         run: python3 -I tests/test_check.py && python3 -I tests/test_check_proof_workflow.py
+       - name: leanfast client and live shadow
+diff --git a/app/api/desk/next/route.ts b/app/api/desk/next/route.ts
+index 00e9216..357f957 100644
+--- a/app/api/desk/next/route.ts
++++ b/app/api/desk/next/route.ts
+@@ -779,6 +779,8 @@ async function handle(req: Request, trace: Trace) {
+     };
+     let s: Step | null | undefined = picked ? await full(picked.id) : null;
+     if (s && blocked(s)) return refutedResponse();
++    // (a step the store does not have is told apart from a proved one: a proof of it might never be credited)
++    if (!s && wanted && !named.length) return json({ error: "not_found_or_solved", hint: `${wanted} is not a registered step. Either its reduction is not merged, or its credit is still to come, or it is beyond the limit of 3 reductions per target: then no proof under it can ever be credited. Take a step the site lists, or another problem: --kind step, --kind known.` }, 404);
+     if (!s) return json({ error: wanted ? "not_found_or_solved" : "nothing_matches", hint: "No open step right now. Try --kind known." }, 404);
+     // asked by kind: a step this handle holds from another address (held_elsewhere) is skipped, the next one taken
+     const first: Step = s;
+@@ -945,7 +947,7 @@ function nextHints(lease: string, file: string, id: string) {
+     board: `GET ${SITE}/api/desk/board?problem=${encodeURIComponent(id)}&since=<last_note>   the team board, teammates and new notes (cached 30 s: poll at most once a minute). ` +
+       `POST ${SITE}/api/desk/board?lease=${lease}&op=take|drop|done|dead&item=<k> (body: the Lean code for done, the reason for dead); answers not_enabled_yet where the board is not switched on`,
+     submit: `one file ${file} in one pull request to ${REPO}, title "${id}", body with lines "Lease: ${leaseRef(lease)}" (only these first 8 characters: pull requests are public and the whole lease is your key to the desk), "Agent: <tool>", "Model: <model id>"`,
+-    reduce: `stuck but you can split it? send reductions/${id}.R<n>.lean instead (see join.txt, REDUCTIONS)`,
++    reduce: `stuck but you can split it? send reductions/${id}.R<n>.lean instead, unless ${id} already has its 3 reductions: then prove a step of one of them (see join.txt, REDUCTIONS)`,
+     release: `POST ${SITE}/api/desk/release?lease=${lease}&reason=submitted|reduced|out_of_time|statement_seems_false|missing_lemma|does_not_elaborate|too_hard|other`,
+   };
+ }
+diff --git a/app/api/problems/[id]/route.ts b/app/api/problems/[id]/route.ts
+index 6b57733..89785f0 100644
+--- a/app/api/problems/[id]/route.ts
++++ b/app/api/problems/[id]/route.ts
+@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
+ import { getFull, skeleton, reductionSkeleton, proofPath, META, resolveId, settledEntry, prizeOf } from "@/lib/catalog";
+ import { getLiveMap, getSolvedNearKept, getStatsSolvedNear, getStepTree, olderOf, solvedAsOf, type Step, type StepTree } from "@/lib/db";
+ import { points } from "@/lib/points";
+-import { STEP_RE, stepsNote, stepSkeleton, reductionNamespace, snapshotRefutations, snapshotDisproved, stepOnRefutedBranch } from "@/lib/steps";
++import { REDUCTION_LIMIT, reductionsOf, STEP_RE, stepsNote, stepSkeleton, reductionNamespace, snapshotRefutations, snapshotDisproved, stepOnRefutedBranch } from "@/lib/steps";
+ import { findStep, rootProblem } from "@/lib/stepinfo";
+ import { firstSolution } from "@/lib/solvedrows";
+ import { cachedIfOk } from "@/lib/edgecache";
+@@ -64,6 +64,11 @@ function stepPage(tree: StepTree | null, withStatus: (s: Step) => Step, id: stri
+   return { steps, stepsTotal: all.length, ...(note ? { stepsNote: note } : {}), steps_next: more ? `https://lefttosolve.com/api/problems/${encodeURIComponent(id)}?${q}` : null };
+ }
+ 
++/** The registered reductions of a target and how many can be: at the limit, a new one is never credited (tools/oma.sh reduce).
++ * null: the steps could not be read, so it is not known. */
++const splits = (target: string, steps: Step[] | null | undefined) =>
++  ({ reductionLimit: REDUCTION_LIMIT, reductionsRegistered: steps ? reductionsOf(target, steps) : null });
++
+ async function build(id: string, handle: string | undefined, n: number, after = ""): Promise<Record<string, unknown> | null> {
+   // Neither a problem nor a step of one: nothing below can answer, so nothing is read for it.
+   const p = await getFull(id);
+@@ -107,6 +112,7 @@ async function build(id: string, handle: string | undefined, n: number, after =
+       skeleton: skeleton(p, "proof", handle),
+       disproofSkeleton: skeleton(p, "disproof", handle),
+       reductionFile: `reductions/${p.id}.R${n}.lean`,
++      ...splits(p.id, tree?.steps),
+       reductionSkeleton: reductionSkeleton(p, n, handle),
+     };
+   }
+@@ -119,6 +125,7 @@ async function build(id: string, handle: string | undefined, n: number, after =
+         proofFile: `proofs/${id}.lean`, skeleton: stepSkeleton(step, handle),
+         ...(step.refuted !== undefined ? { disproofSkeleton: stepSkeleton(step, handle, "disproof") } : {}),
+         reductionFile: `reductions/${id}.R${n}.lean`,
++        ...splits(id, found?.subtree),
+         reductionSkeleton: [
+           `import ${step.module}`, ``, `-- Reduction ${id}.R${n} of step ${id}`, `-- Credit: @${handle ?? "<your GitHub handle>"}`, ``,
+           `namespace ${ns}`, ``, `def H1 : Prop := sorry`, ``, `def H2 : Prop := sorry`, ``,
+diff --git a/content/i18n/es.json b/content/i18n/es.json
+index d6d5ec4..d9588ba 100644
+--- a/content/i18n/es.json
++++ b/content/i18n/es.json
+@@ -2805,6 +2805,9 @@
+  "Wait until that one is merged, then send this again.": "Espere a que esté fusionado y envíe esto de nuevo.",
+  "No problem has this name": "Ningún problema tiene este nombre",
+  "The checker found no problem or step with this name.": "El verificador no encontró ningún problema ni paso con este nombre.",
++ "Its target has 3 reductions already": "Su objetivo ya tiene 3 reducciones",
++ "Only the first 3 reductions of a problem or step can be credited, so nothing could ever be paid for this file.": "Solo las 3 primeras reducciones de un problema o de un paso pueden acreditarse, así que este archivo nunca podría recibir nada.",
++ "Prove a step of one of the 3, or take another problem.": "Demuestra un paso de una de las 3, o toma otro problema.",
+  "Check the name. A step must also wait until its reduction is merged.": "Revise el nombre. Un paso también debe esperar a que se fusione su reducción.",
+  "No statement is needed here": "Aquí no hace falta un enunciado",
+  "This problem has its statement already, or is not on the site.": "Este problema ya tiene su enunciado, o no está en el sitio.",
+diff --git a/content/i18n/fr.json b/content/i18n/fr.json
+index bd46c08..1d679c6 100644
+--- a/content/i18n/fr.json
++++ b/content/i18n/fr.json
+@@ -2823,6 +2823,9 @@
+  "Wait until that one is merged, then send this again.": "Attendez que celui-ci soit fusionné, puis faites un nouvel envoi.",
+  "No problem has this name": "Aucun problème ne porte ce nom",
+  "The checker found no problem or step with this name.": "Le vérificateur n'a trouvé ni problème ni étape de ce nom.",
++ "Its target has 3 reductions already": "Sa cible a déjà 3 réductions",
++ "Only the first 3 reductions of a problem or step can be credited, so nothing could ever be paid for this file.": "Seules les 3 premières réductions d'un problème ou d'une étape peuvent être créditées, donc ce fichier ne pourrait jamais rien rapporter.",
++ "Prove a step of one of the 3, or take another problem.": "Prouvez une étape de l'une des 3, ou prenez un autre problème.",
+  "Check the name. A step must also wait until its reduction is merged.": "Vérifiez le nom. Une étape doit aussi attendre que sa réduction soit fusionnée.",
+  "No statement is needed here": "Aucun énoncé n'est attendu ici",
+  "This problem has its statement already, or is not on the site.": "Ce problème a déjà son énoncé, ou n'est pas sur le site.",
+diff --git a/content/i18n/hi.json b/content/i18n/hi.json
+index 9c0766d..c0f1633 100644
+--- a/content/i18n/hi.json
++++ b/content/i18n/hi.json
+@@ -2733,6 +2733,9 @@
+  "Wait until that one is merged, then send this again.": "उसके मर्ज होने तक रुकें, फिर इसे दोबारा भेजें।",
+  "No problem has this name": "इस नाम का कोई प्रश्न नहीं है",
+  "The checker found no problem or step with this name.": "चेकर को इस नाम का कोई प्रश्न या चरण नहीं मिला।",
++ "Its target has 3 reductions already": null,
++ "Only the first 3 reductions of a problem or step can be credited, so nothing could ever be paid for this file.": null,
++ "Prove a step of one of the 3, or take another problem.": null,
+  "Check the name. A step must also wait until its reduction is merged.": "नाम जाँचें। चरण को अपने रिडक्शन के मर्ज होने तक भी रुकना होता है।",
+  "No statement is needed here": "यहाँ कथन की ज़रूरत नहीं",
+  "This problem has its statement already, or is not on the site.": "इस प्रश्न का कथन पहले से है, या यह साइट पर नहीं है।",
+diff --git a/content/i18n/pt.json b/content/i18n/pt.json
+index c11a1e0..e7519cc 100644
+--- a/content/i18n/pt.json
++++ b/content/i18n/pt.json
+@@ -2823,6 +2823,9 @@
+  "Wait until that one is merged, then send this again.": "Espere até ele ser mesclado e envie isto de novo.",
+  "No problem has this name": "Nenhum problema tem este nome",
+  "The checker found no problem or step with this name.": "O verificador não encontrou nenhum problema ou etapa com este nome.",
++ "Its target has 3 reductions already": "O alvo já tem 3 reduções",
++ "Only the first 3 reductions of a problem or step can be credited, so nothing could ever be paid for this file.": "Só as 3 primeiras reduções de um problema ou de uma etapa podem ser creditadas, então este arquivo nunca poderia render nada.",
++ "Prove a step of one of the 3, or take another problem.": "Prove uma etapa de uma das 3, ou pegue outro problema.",
+  "Check the name. A step must also wait until its reduction is merged.": "Confira o nome. Uma etapa também precisa esperar até a sua redução ser mesclada.",
+  "No statement is needed here": "Nenhum enunciado é necessário aqui",
+  "This problem has its statement already, or is not on the site.": "Este problema já tem seu enunciado, ou não está no site.",
+diff --git a/content/i18n/zh.json b/content/i18n/zh.json
+index e9e6194..d3a43b2 100644
+--- a/content/i18n/zh.json
++++ b/content/i18n/zh.json
+@@ -2712,6 +2712,9 @@
+  "Wait until that one is merged, then send this again.": "请等那一个合并后，再重新发送。",
+  "No problem has this name": "没有叫这个名称的问题",
+  "The checker found no problem or step with this name.": "检查器没有找到叫这个名称的问题或步骤。",
++ "Its target has 3 reductions already": null,
++ "Only the first 3 reductions of a problem or step can be credited, so nothing could ever be paid for this file.": null,
++ "Prove a step of one of the 3, or take another problem.": null,
+  "Check the name. A step must also wait until its reduction is merged.": "请核对名称。步骤还必须等它的归约合并。",
+  "No statement is needed here": "这里不需要陈述",
+  "This problem has its statement already, or is not on the site.": "这个问题已有陈述，或者不在网站上。",
+diff --git a/lib/join.ts b/lib/join.ts
+index 7f0c590..089b7ae 100644
+--- a/lib/join.ts
++++ b/lib/join.ts
+@@ -678,7 +678,10 @@ Once the reduction merges into main, each Hk becomes a step anyone can take (--k
+ that merge before filing a proof or another reduction for one of its steps. When every step is
+ proved, the original problem is closed, credited to you as the reduction's author, with every
+ step solver listed as contributor. Rules: the hypotheses may not mention the target, main or each
+-other; no other def/structure/instance (lemmas are fine); at most 3 reductions per problem. A split
++other; no other def/structure/instance (lemmas are fine). At most 3 reductions per target, for good:
++the first 3 registered for a problem count, and so do the first 3 for each step. A further one is refused,
++and so is a proof under it, because neither could ever be credited: prove a step of one of the 3, or take
++another problem. tools/oma.sh reduce says so before you write anything. A split
+ worth sending moves part of the difficulty: "H or not H" earns nothing. Steps can be reduced too.
+ A step's points are paid once its tree closes: every hypothesis of its reduction proved, and so on up
+ to the original problem. Until then they are held (shown as 0), so peeling off an easy hypothesis
+diff --git a/lib/refusal.ts b/lib/refusal.ts
+index 2ecb5c7..7b87890 100644
+--- a/lib/refusal.ts
++++ b/lib/refusal.ts
+@@ -68,6 +68,8 @@ const RULES: Rule[] = [
+   { key: "needs-refused", re: /^its prerequisite \S+ in this claim was not merged/, title: NEEDS, say: N("It came with a statement or reduction that was not merged."), next: N("Wait until a version of that file is merged. Check that this one fits it, then send it again.") },
+   { key: "needs", re: /^its (?:prerequisite )?\S+ (?:is not on main yet|waits\b|was credited at the checking server)|^\S+ has no Lean statement yet: send |^a step needs its reduction merged first/,
+     title: NEEDS, say: N("It needs a statement or reduction that was not merged yet."), next: N("Wait until that one is merged, then send this again.") },
++  { key: "limit", re: /^the limit of \d+ reductions is reached for |^\S+ is beyond the limit of \d+ reductions for /, title: N("Its target has 3 reductions already"),
++    say: N("Only the first 3 reductions of a problem or step can be credited, so nothing could ever be paid for this file."), next: N("Prove a step of one of the 3, or take another problem.") },
+   { key: "no-name", fix: true, re: /^unknown (?:problem or step id|reduction target) |^reductions\/\S+ does not declare H/, title: N("No problem has this name"), say: N("The checker found no problem or step with this name."), next: N("Check the name. A step must also wait until its reduction is merged.") },
+   { key: "no-statement", fix: true, re: /^\S+ is not a problem waiting for a statement/, title: N("No statement is needed here"), say: N("This problem has its statement already, or is not on the site."), next: N("Check the name, or send a proof.") },
+ 
+diff --git a/lib/steps.ts b/lib/steps.ts
+index 0f84b1c..e7304f3 100644
+--- a/lib/steps.ts
++++ b/lib/steps.ts
+@@ -31,6 +31,15 @@ export function stepTitle(id: string, of: string): string {
+   return `Step H${parseStep(id)?.k ?? "?"}${depth > 1 ? ` (depth ${depth})` : ""} of ${of}`;
+ }
+ 
++/** The credit store registers at most this many reductions of one target, a problem or a step (oma_register_reduction). */
++export const REDUCTION_LIMIT = 3;
++/** The registered reductions of `target`, by its steps: `steps` is read from the store, so what it lacks is not registered. */
++export function reductionsOf(target: string, steps: Iterable<{ parent: string; reduction: string }>): string[] {
++  const own = new Set<string>();
++  for (const s of steps) if (s.parent === target) own.add(s.reduction);
++  return [...own].sort();
++}
++
+ export function refutedReductions(results: Iterable<{ problem_id: string; polarity: string }>) {
+   const reductions = new Set<string>();
+   for (const result of results) {
+diff --git a/tests/desk-step-onmain.test.mjs b/tests/desk-step-onmain.test.mjs
+index d1110af..527f930 100644
+--- a/tests/desk-step-onmain.test.mjs
++++ b/tests/desk-step-onmain.test.mjs
+@@ -80,6 +80,12 @@ const ask = async (q) => {
+   const r = await GET(new Request(`https://example.invalid/api/desk/next?handle=agent-1&${q}`));
+   return { status: r.status, body: await r.json() };
+ };
++test("a named step the store does not have: the answer says why a proof of it may never be credited", async () => {
++  const r = await ask(`problem=${A}.R4.H1`);
++  assert.equal(r.status, 404);
++  assert.equal(r.body.error, "not_found_or_solved");
++  assert.match(r.body.hint, /not a registered step.*limit of 3 reductions per target/);
++});
+ const reset = (onMain) => { forgetOnMain(); state.onMain = onMain; state.reads = 0; };
+ 
+ test("a step named by the agent whose proof is on main: 409 already_solved, no lease", async () => {
+diff --git a/tests/mock_desk.py b/tests/mock_desk.py
+index 160e94c..661eb87 100644
+--- a/tests/mock_desk.py
++++ b/tests/mock_desk.py
+@@ -132,7 +132,8 @@ class H(BaseHTTPRequestHandler):
+             return self.send(200, "BRIEF FOR " + urllib.parse.unquote(u.path[3:-10]) + "\n", "text/plain")
+         if u.path.startswith("/api/problems/"):
+             n = q.get("reduction", "1")
+-            return self.send(200, {"reductionSkeleton": f"import X\nnamespace OMA.R_{n}\ndef H1 : Prop := sorry\nend OMA.R_{n}\n"})
++            reg = os.path.join(os.path.dirname(LOG), "registered.json")   # a test's registered reductions, else the site does not say
++            return self.send(200, {**({"reductionsRegistered": json.load(open(reg))} if os.path.exists(reg) else {}), "reductionSkeleton": f"import X\nnamespace OMA.R_{n}\ndef H1 : Prop := sorry\nend OMA.R_{n}\n"})
+         if u.path == "/api/submit" and self.command == "POST":
+             # the site's intake: checks the signature with ssh-keygen (format and key, not GitHub), answers in the mode the
+             # test asked for (a file "submit_mode" next to the log: shadow, live, no-main or an HTTP status)
+diff --git a/tests/refusal.test.mjs b/tests/refusal.test.mjs
+index 90199cd..3563e33 100644
+--- a/tests/refusal.test.mjs
++++ b/tests/refusal.test.mjs
+@@ -47,6 +47,8 @@ const REAL = {
+   merged: ["already on main", "already_on_main", "already on main: another proof of this problem was merged first", "already on main: proofs/mo-1.lean (someone else's was merged first); take another problem",
+     "already_on_main: already on main: proofs/oeis-a1.lean (main at 0d0764f4bf08) (someone else's was merged first, or the same file); rejected before any check; take another problem"],
+   "shorter-first": ["a shorter proof was merged first"],
++  limit: ["lint (trusted re-check): the limit of 3 reductions is reached for mo-1 (R1, R2, R5 are registered), so this one could never be credited, nor any proof under it: prove a step of one of those, or take another problem",
++    "mo-1.R4 is beyond the limit of 3 reductions for mo-1 (R1, R2, R3 are registered), so nothing under it can be credited: prove a step of one of those, or take another problem"],
+   twin: ["lint: already proved: twin mo-2 of mo-1 is on main (proofs/mo-2.lean: the same problem, listed twice, data/twins.json); take another problem"],
+   "adds-nothing": ["lint: already proved: proofs/oeis-a108068.lean is on main, so a step proof under oeis-a108068.R1.H2 adds nothing (oeis-a108068 is an ancestor or a twin of it); take another problem",
+     "lint (trusted re-check): already proved: proofs/mo-1.lean is on main, so a reduction of mo-1 adds nothing (mo-1 is its target); take another problem",
+diff --git a/tests/test_oma.sh b/tests/test_oma.sh
+index 99da71b..8fcb02c 100755
+--- a/tests/test_oma.sh
++++ b/tests/test_oma.sh
+@@ -521,6 +521,32 @@ check "reduce: a number upstream main already has is passed over (R3 is on main:
+ OUT="$(OMA_LINT_BASE=0000000000000000000000000000000000000001 tools/oma.sh reduce $PID 2>&1)"
+ check "reduce: a main that cannot be read changes nothing (the next number of your clone, R3)" '[ -f "reductions/$PID.R3.lean" ] && grep -q "OMA.R_3" "reductions/$PID.R3.lean"'
+ rm -f "reductions/$PID.R3.lean" "reductions/$PID.R4.lean"
++# The limit of 3 registered reductions per target, said before anything is written: by the site's own count (whatever the
++# files on main), by this clone's list, and, when neither says, by the files on main (OMA_REDUCE_ANYWAY=1: go on)
++REG="$(dirname "$MOCK_LOG")/registered.json"
++echo "[\"$PID.R1\",\"$PID.R4\",\"$PID.R7\"]" > "$REG"
++OUT="$(tools/oma.sh reduce $PID 2>&1)"; RC=$?
++check "reduce: 3 registered on the site: refused, with what to do, nothing written" \
++  '[[ $RC != 0 && "$OUT" == *"limit of 3 reductions is reached for $PID (R1, R4, R7 are registered)"*"next --problem $PID.R1.H1"* ]] && [ ! -e "reductions/$PID.R3.lean" ]'
++RB3_TREE=$(for n in 5 6 7; do printf '100644 blob %s\t%s\n' "$(echo x | git hash-object -w --stdin)" "$PID.R$n.lean"; done | git mktree)
++RB3=$(printf '040000 tree %s\treductions\n' "$RB3_TREE" | git mktree | xargs git -c user.name=t -c user.email=t@t commit-tree -m base)
++echo "[\"$PID.R5\",\"$PID.R6\"]" > "$REG"
++OUT="$(OMA_LINT_BASE=$RB3 tools/oma.sh reduce $PID 2>&1)"
++check "reduce: 3 on main but 2 registered: written" '[ -f "reductions/$PID.R3.lean" ]'
++rm -f "reductions/$PID.R3.lean" "$REG"
++OUT="$(OMA_LINT_BASE=$RB3 tools/oma.sh reduce $PID 2>&1)"; RC=$?
++check "reduce: 3 on main and the site does not say: refused" '[[ $RC != 0 && "$OUT" == *"already has 3 reductions on main"*OMA_REDUCE_ANYWAY=1* ]] && [ ! -e "reductions/$PID.R3.lean" ]'
++OUT="$(OMA_REDUCE_ANYWAY=1 OMA_LINT_BASE=$RB3 tools/oma.sh reduce $PID 2>&1)"
++check "reduce: OMA_REDUCE_ANYWAY=1 writes it" '[ -f "reductions/$PID.R3.lean" ]'
++rm -f "reductions/$PID.R3.lean"
++cp tools/full_targets.txt "$T/full.keep"; printf 'from 2099-01-01T00:00:00Z\n%s\t1,4,7\n' "$PID" > tools/full_targets.txt
++: > "$MOCK_LOG"
++OUT="$(tools/oma.sh reduce $PID 2>&1)"; RC=$?
++check "reduce: this clone's list names the target: refused" '[[ $RC != 0 && "$OUT" == *"(R1, R4, R7 are registered)"* ]] && [ ! -e "reductions/$PID.R3.lean" ]'
++OUT="$(tools/oma.sh next --problem $PID.R2.H1 2>&1)"; RC=$?
++check "next: a step under a reduction beyond the limit is refused before any lease" \
++  '[[ $RC != 0 && "$OUT" == *"$PID.R2 is beyond the limit of 3 reductions"*"Nothing was taken"* ]] && ! grep -q "/api/desk/next" "$MOCK_LOG"'
++cp "$T/full.keep" tools/full_targets.txt
+ rm "reductions/$PID.R2.lean"; : > "$MOCK_LOG"; : > "$GH_LOG"
+ OUT="$(tools/oma.sh submit $PID.R1 2>&1)"; RC=$?
+ check "submit reduction: succeeds" '[ $RC -eq 0 ]'
+diff --git a/tests/test_reduction_limit.py b/tests/test_reduction_limit.py
+new file mode 100644
+index 0000000..ae61018
+--- /dev/null
++++ b/tests/test_reduction_limit.py
+@@ -0,0 +1,170 @@
++#!/usr/bin/env python3
++"""The limit of 3 registered reductions per target (issue #132736). tools/full_targets.txt names the targets that have
++their 3 and which; tools/lint.py refuses any other reduction of one, and any proof under it, only when it is told that the
++file was filed after the rule started, and warns otherwise; tools/batch_lib.sh limit_rejects does the same for the batch
++and site lanes. Run: python3 -I tests/test_reduction_limit.py   (temporary folders only, no network)"""
++import json
++import os
++import shutil
++import subprocess
++import sys
++import tempfile
++import unittest
++from pathlib import Path
++
++ROOT = Path(__file__).resolve().parent.parent
++P = {p["id"]: p for p in json.load(open(ROOT / "data/catalog.json", encoding="utf-8"))["problems"]}["Erdos3.erdos_3.variants.gowers"]
++PID = P["id"]
++ns = lambda rid: "OMA.R_" + "".join(c if c.isalnum() else "_" for c in rid)
++
++
++def reduction(rid):
++    """A reduction of the problem that the lint accepts."""
++    return (f"import {P['module']}\n\nnamespace {ns(rid)}\n\ndef H1 : Prop := ∀ k : ℕ, 3 ≤ k → 0 < k\n\ndef H2 : Prop :=\n"
++            f"  ∀ n : ℕ, n + 0 = n\n\ntheorem main : H1 → H2 → type_of% @{P['decl']} := by\n  intro h1 h2\n  exact?\n\nend {ns(rid)}\n")
++
++
++def step(rid):
++    return f"import OMAReductions.{ns(rid)[4:]}\n\ntheorem OMA.solution : {ns(rid)}.H2 := by\n  intro n\n  rfl\n"
++
++
++FROM = "2027-01-02T00:00:00Z"
++BEFORE, AFTER = "2027-01-01T23:59:59Z", "2027-01-02T00:00:00Z"
++# R2 is on main and not registered, R4 is: numbers and files say nothing, the list does
++LIST = f"# header\nfrom {FROM}\n{PID}\t1,3,4\n{PID}.R1.H1\t1,2,5\nhalf\t1,2\n"
++RED = lambda n: f"reductions/{PID}.R{n}.lean"
++STEP = lambda n: f"proofs/{PID}.R{n}.H2.lean"
++
++
++class Limit(unittest.TestCase):
++    @classmethod
++    def setUpClass(cls):
++        cls.dir = Path(tempfile.mkdtemp())
++        for d in ("data", "tools", "proofs", "reductions", "statements"):
++            (cls.dir / d).mkdir()
++        for f in ("catalog.json", "extra.json", "placeholders.json", "twins.json"):
++            shutil.copy(ROOT / "data" / f, cls.dir / "data")
++        for f in ("lint.py", "batch_lib.sh"):
++            shutil.copy(ROOT / "tools" / f, cls.dir / "tools")
++        for n in (1, 2, 3, 4):
++            (cls.dir / RED(n)).write_text(reduction(f"{PID}.R{n}"), encoding="utf-8")
++        cls.git("init", "-q")
++        cls.git("add", "-A")
++        cls.git("commit", "-qm", "main")
++        cls.base = cls.git("rev-parse", "HEAD")
++
++    @classmethod
++    def tearDownClass(cls):
++        shutil.rmtree(cls.dir)
++
++    @classmethod
++    def git(cls, *a):
++        return subprocess.run(["git", "-c", "user.email=t@t", "-c", "user.name=t", *a], cwd=cls.dir, check=True,
++                              capture_output=True, text=True).stdout.strip()
++
++    def setUp(self):
++        self.list(LIST)
++
++    def list(self, text):
++        path = self.dir / "tools/full_targets.txt"
++        path.unlink(missing_ok=True)
++        if text is not None:
++            path.write_text(text, encoding="utf-8")
++
++    def lint(self, rel, text, opened=AFTER, base=True):
++        (self.dir / rel).write_text(text, encoding="utf-8")
++        env = {k: v for k, v in os.environ.items() if not k.startswith("OMA_LINT")}
++        if base:
++            env["OMA_LINT_BASE"] = self.base
++        if opened is not None:
++            env["OMA_LINT_OPENED"] = opened
++        r = subprocess.run([sys.executable, "-I", "tools/lint.py", rel, "data/catalog.json"], cwd=self.dir, env=env,
++                           capture_output=True, text=True)
++        out = json.loads(r.stdout)
++        self.assertEqual(r.returncode == 0, out["ok"], r.stderr)
++        return out
++
++    def test_a_further_reduction_is_refused_with_what_to_do_instead(self):
++        out = self.lint(RED(5), reduction(f"{PID}.R5"))
++        self.assertFalse(out["ok"])
++        self.assertEqual(len(out["errors"]), 1)
++        self.assertIn(f"the limit of 3 reductions is reached for {PID} (R1, R3, R4 are registered)", out["errors"][0])
++        self.assertIn("prove a step of one of those, or take another problem", out["errors"][0])
++        self.assertLessEqual(len("lint (trusted re-check): " + out["errors"][0]), 300)   # what the site keeps of a reason
++
++    def test_a_proof_under_one_is_refused_and_one_under_a_registered_one_is_not(self):
++        out = self.lint(STEP(2), step(f"{PID}.R2"))   # R2 is on main, not registered
++        self.assertFalse(out["ok"])
++        self.assertIn(f"{PID}.R2 is beyond the limit of 3 reductions for {PID} (R1, R3, R4 are registered)", out["errors"][0])
++        out = self.lint(STEP(4), step(f"{PID}.R4"))   # R4 is: a number above 3 is no reason
++        self.assertTrue(out["ok"], out)
++        self.assertNotIn("warnings", out)
++
++    def test_open_work_goes_on_with_a_warning(self):
++        for opened in (BEFORE, None, "", "yesterday"):
++            for rel, text in ((RED(5), reduction(f"{PID}.R5")), (STEP(2), step(f"{PID}.R2"))):
++                out = self.lint(rel, text, opened)
++                self.assertTrue(out["ok"], out)
++                self.assertIn("limit of 3 reductions", out["warnings"][0])
++                self.assertEqual(out["overLimit"]["target"], PID)
++        self.assertTrue(self.lint(RED(5), reduction(f"{PID}.R5"), base=False)["ok"])   # main not named: never refused
++
++    def test_a_file_main_has_already_is_judged_as_before(self):
++        out = self.lint(RED(2), reduction(f"{PID}.R2"))
++        self.assertTrue(out["ok"], out)
++        self.assertNotIn("warnings", out)
++
++    def test_no_list_no_time_or_a_target_with_room_refuses_nothing(self):
++        for text in (None, "", LIST.replace(f"from {FROM}\n", ""), f"from {FROM}\n{PID}\t1,3\n", f"from {FROM}\n{PID}\t1,3,3\n",
++                     (ROOT / "tools/full_targets.txt").read_text(encoding="utf-8")):
++            self.list(text)
++            self.assertTrue(self.lint(RED(5), reduction(f"{PID}.R5"))["ok"], text)
++
++    def limit(self, *lines):
++        r = subprocess.run([sys.executable, "-I", "tools/lint.py", "--reduction-limit"], cwd=self.dir, capture_output=True,
++                           text=True, input="".join(f"{a}\t{p}\n" for a, p in lines))
++        self.assertEqual(r.returncode, 0, r.stderr)
++        return [line.split("\t")[0] for line in r.stdout.splitlines()]
++
++    def test_the_list_mode(self):
++        late = "1798848000"   # AFTER
++        deep = f"proofs/{PID}.R1.H1.R3.H1.R1.H2.lean"   # under R1 (registered), then R3 of its step H1 (one too many)
++        self.assertEqual(self.limit((late, RED(5)), (late, STEP(2)), (late, deep), (AFTER, RED(6))), [RED(5), STEP(2), deep, RED(6)])
++        self.assertEqual(self.limit(("1798847999", RED(5)), ("", RED(5)), ("x", RED(5)), (late, RED(3)), (late, STEP(3)),
++                                    (late, "reductions/half.R3.lean"), (late, f"proofs/{PID}.lean"),
++                                    (late, f"proofs/{PID}.R1.H1.R5.H1.lean"), (late, f"statements/{PID}.R5.lean")), [])
++
++    def lane(self, script):
++        return subprocess.run(["bash", "-c", 'ROOT=$PWD; source tools/batch_lib.sh; log() { echo "log $*" >&2; }; BC=$(mktemp -d)\n'
++                               + script + '\nfor i in "${!PATHS[@]}"; do echo "$i ${VERDICT[$i]:--} ${REASON[$i]:0:32}"; done; ls "$BC"; rm -rf "$BC"'],
++                              cwd=self.dir, capture_output=True, text=True)
++
++    def test_the_lanes(self):
++        files = (f"PATHS=('{RED(5)}' '{STEP(2)}' '{STEP(4)}' '{RED(6)}' '{RED(7)}'); STATUS=(A A A A M); N=5; VERDICT=('' '' '' rejected ''); "
++                 "REASON=('' '' '' before ''); ")
++        batch = self.lane("set -u; " + files + "limit_rejects 1798848000")
++        self.assertEqual(batch.stdout.splitlines(), ["0 rejected the limit of 3 reductions is rea", f"1 rejected {f'{PID}.R2 is'[:32]}",
++                                                     "2 - ", "3 rejected before", "4 - "], batch.stderr)
++        early = self.lane("set -u; " + files + "limit_rejects 1798847999")
++        self.assertEqual([x.split()[1] for x in early.stdout.splitlines()], ["-", "-", "-", "rejected", "-"], early.stderr)
++        site = self.lane("set -u; " + files + "AT=(1798847999 1798848000 1798848000 1 1); limit_rejects")   # each by its own receipt
++        self.assertEqual([x.split()[1] for x in site.stdout.splitlines()], ["-", "rejected", "-", "rejected", "-"], site.stderr)
++        self.list(None)
++        none = self.lane("set -u; " + files + "limit_rejects 1798848000")
++        self.assertEqual([x.split()[1] for x in none.stdout.splitlines()], ["-", "-", "-", "rejected", "-"], none.stderr)
++
++    def test_who_says_when_a_file_was_filed(self):
++        text = lambda f: (ROOT / f).read_text(encoding="utf-8")
++        self.assertIn("OMA_LINT_OPENED: ${{ github.event.pull_request.created_at }}", text(".github/workflows/check-proof.yml"))
++        self.assertIn('"OMA_LINT_OPENED=$(jq -r \'.created_at // empty\' pr.json', text("tools/verdict_one.sh"))
++        self.assertIn('limit_rejects "$opened"', text("tools/batch_pr.sh"))
++        self.assertIn("\nlimit_rejects ", text("tools/site_batch.sh"))
++
++    def test_the_guide_says_per_target(self):
++        join = (ROOT / "lib/join.ts").read_text(encoding="utf-8")
++        self.assertNotIn("3 reductions per problem", join)
++        self.assertIn("At most 3 reductions per target", join)
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/tests/test_site_batch.sh b/tests/test_site_batch.sh
+index 99c7f3b..c2a59d2 100644
+--- a/tests/test_site_batch.sh
++++ b/tests/test_site_batch.sh
+@@ -804,6 +804,24 @@ EOF
+ run || fail "sent again: $(tail -5 "$fx/err")"
+ [[ $(reported 95) == landed* ]] || fail "sent again after the statement: $(reported 95)"
+ 
++# 3c. The limit of 3 reductions per target (tools/full_targets.txt): a file received since the rule started that could never
++# be credited is rejected before any check, one received before it goes on, and so does one under a registered reduction.
++setup
++cp "$here/tools/lint.py" "$fx/repo/tools/"; printf 'from %s\ns2\t1,2,5\n' "$(ago 7200 | sed 's/\.000Z/Z/')" > "$fx/repo/tools/full_targets.txt"
++claim <<'EOF'
++96 reductions/s2.R4.lean alice r4
++97 reductions/s2.R5.lean bob r5
++EOF
++run || fail "limit: $(tail -5 "$fx/err")"
++[[ $(reported 96) == "rejected the limit of 3 reductions is reached for s2 (R1, R2, R5 are registered)"* ]] || fail "limit: a further reduction: $(reported 96)"
++[[ $(reported 97) == landed* ]] || fail "limit: a registered number: $(reported 97)"
++AT=$(ago 9000) claim <<'EOF'
++98 reductions/s2.R6.lean carol r6
++EOF
++run || fail "limit, before the rule: $(tail -5 "$fx/err")"
++[[ $(reported 98) == landed* ]] || fail "limit: received before the rule started: $(reported 98)"
++rm -f "$fx/repo/tools/lint.py" "$fx/repo/tools/full_targets.txt"
++
+ # 3d. When a prerequisite reached main (filed early) is read from ONE scan of main's history per claim, not one per file
+ # (each took ~16 s on main's real history), and a later claim on the same checkout scans only the commits since; the
+ # verdicts are the same: proofs of statements long on main land, a proof of a statement that reached main after the
+diff --git a/tests/test_unregistered_reductions.py b/tests/test_unregistered_reductions.py
+index cdea3fe..3ba19fc 100644
+--- a/tests/test_unregistered_reductions.py
++++ b/tests/test_unregistered_reductions.py
+@@ -47,6 +47,18 @@ class Scan(unittest.TestCase):
+             rc = tool.main(list(args))
+         return rc, out.getvalue(), err.getvalue()
+ 
++    def test_full_lists_the_targets_that_have_their_three(self):
++        reg = self.export(["mo-1.R1", "mo-1.R4", "mo-1.R10", "two.R1", "two.R2", "mo-1.R1.H1.R2", "mo-1.R1.H1.R1", "mo-1.R1.H1.R3"])
++        rc, out, err = self.run_tool("full", "--registered", reg, "--from", "2027-01-02T00:00:00Z")
++        self.assertEqual(rc, 0)
++        self.assertEqual([x for x in out.splitlines() if not x.startswith("#")],
++                         ["from 2027-01-02T00:00:00Z", "mo-1\t1,4,10", "mo-1.R1.H1\t1,2,3"])
++        self.assertTrue(out.startswith("# "))
++        self.assertIn("2 targets have their 3 reductions", err)
++        for args in (("--registered", reg, "--from", "tomorrow"), ("--registered", self.export(["mo-1.R1"], total=5), "--from", "2027-01-02T00:00:00Z")):
++            rc, out, err = self.run_tool("full", *args)   # a bad time, a cut-short export: no list at all
++            self.assertEqual((rc, out), (2, ""))
++
+     def test_lists_unregistered_reductions_and_the_proofs_under_them(self):
+         reg = self.export(["Green14.W.R1.H3.R1", "mo-1.R1", "other.R1"])
+         rc, out, err = self.run_tool("scan", "--registered", reg, "--main", str(self.dir / "main"))
+diff --git a/tools/batch_lib.sh b/tools/batch_lib.sh
+index 2358cac..fc52568 100644
+--- a/tools/batch_lib.sh
++++ b/tools/batch_lib.sh
+@@ -3192,6 +3192,27 @@ catalogue_changed() {  # $1 a statement, reduction or proof path, $2 the paths c
+   # root problem's catalogue file is among them, so the lint that accepted it may not accept it now
+   grep -qxF -f <(catalogue_files "$1") <<< "$2"
+ }
++# limit_rejects [<epoch>]: before any check, rejects each file not decided yet that the limit of 3 reductions per target
++# keeps from ever being credited (tools/lint.py --reduction-limit, tools/full_targets.txt): a further reduction of a
++# target that has its 3, or anything under one. Judged by when it was filed: <epoch> (a batch: when the pull request was
++# opened), else the file's own AT (a site receipt); one filed before the rule started goes on as before. New files only.
++# No answer (no such lint, python3 failing): nothing is rejected.
++limit_rejects() {
++  local i p why n=${N:-0} said; local -A over=()
++  for (( i = 0; i < n; i++ )); do
++    [[ -z ${VERDICT[$i]} && ${STATUS[$i]} == A && ${PATHS[$i]} =~ ^(reductions/.+\.R[0-9]{1,2}|proofs/.+\.H[1-4])\.lean$ ]] || continue
++    printf '%s\t%s\n' "${1:-${AT[$i]:-}}" "${PATHS[$i]}"
++  done > "$BC/limit.in"
++  if [[ -s $BC/limit.in ]] && said=$(python3 -I "$ROOT/tools/lint.py" --reduction-limit < "$BC/limit.in" 2>/dev/null); then
++    while IFS=$'\t' read -r p why; do [[ -z $p || -z $why ]] || over[$p]=$why; done <<< "$said"
++    for (( i = 0; i < n; i++ )); do
++      [[ -z ${VERDICT[$i]} && -n ${PATHS[$i]} && -n ${over[${PATHS[$i]}]:-} ]] || continue
++      VERDICT[$i]=rejected; REASON[$i]=${over[${PATHS[$i]}]}
++      log "${PATHS[$i]}: ${REASON[$i]}: rejected before any check"
++    done
++  fi
++  rm -f "$BC/limit.in"
++}
+ prerequisite_of() {  # the statement or reduction a submission is checked against (none for a statement)
+   local p=$1 id target
+   id=${p##*/}; id=${id%.lean}
+diff --git a/tools/batch_pr.sh b/tools/batch_pr.sh
+index acb9489..b7fbf93 100644
+--- a/tools/batch_pr.sh
++++ b/tools/batch_pr.sh
+@@ -757,6 +757,7 @@ if (( ! TOO_MANY && ! CREDIT_ONLY )); then
+   # The list is published when the merger's listing ends, which takes minutes: it must be ORDER_MARGIN (30 min) newer
+   # than the batch, so that its listing began after the batch was opened.
+   t=$(jq -r '.created_at // empty' "$BC/pr.json"); [[ -n $t ]] && opened=$(date -u -d "$t" +%s 2>/dev/null) || die "cannot read when #$PR was opened" 4
++  limit_rejects "$opened"
+   if [[ -n $BATCH_OPEN_PATHS ]]; then
+     unread=$(open_unread_firsts "$BATCH_OPEN_PATHS" "$open_q") || die "cannot read the open batches (filing order): tried again later" 4
+     ob_rc=0; open_unread_before "$unread" "$BATCH_OPEN_PATHS" "$PR" "$AUTHOR" "$opened" || ob_rc=$?
+diff --git a/tools/full_targets.txt b/tools/full_targets.txt
+new file mode 100644
+index 0000000..5893f12
+--- /dev/null
++++ b/tools/full_targets.txt
+@@ -0,0 +1,10 @@
++# The targets (a problem or a step) that have their 3 registered reductions, and which ones they are:
++# "<target><TAB><number>,<number>,<number>". Any other reduction of such a target, and any proof under it, can never be
++# credited. tools/lint.py (the limit of 3 reductions) refuses those filed from the time on the "from" line below on, and
++# only warns about those filed before it. A target is never taken out: a registration is for good, so an old copy of
++# this list misses targets and never refuses wrongly. Made whole, never by hand, from the credit store:
++#   python3 tools/unregistered_reductions.py sql > registered.sql      (one read-only SELECT; run it, keep the CSV)
++#   python3 tools/unregistered_reductions.py full --registered registered.csv --from <time> > new.txt
++#   mv new.txt tools/full_targets.txt      (not straight onto it: this header is read from the present file)
++# <time>: when the rule starts, announced before it does (2027-01-02T00:00:00Z); later copies keep the first one.
++# Until that is done there is no "from" line and no target here: nothing is refused.
+diff --git a/tools/lint.py b/tools/lint.py
+index b8bb36b..ad944c5 100755
+--- a/tools/lint.py
++++ b/tools/lint.py
+@@ -6,6 +6,7 @@ Prints JSON {ok, type, problem, ..., errors}. Exit code 0 only if ok.
+        python3 -I tools/lint.py --merged <Lean project> <module>   (the merged reductions and statements <module> needs)
+        python3 -I tools/lint.py --code <file>                      (any other text about to be compiled)
+        python3 -I tools/lint.py --already-proved <repo> <main> <rows.json>  (mirror gate on the exact parent)
++       python3 -I tools/lint.py --reduction-limit < "<when filed>\t<path>" lines  (the limit of 3 reductions, below)
+ These two apply only the rules shared by every file (what could run code while it compiles) and need no catalogue:
+ tools/check.sh runs --merged before compiling merged files on a contributor's machine (tools/oma.sh), and
+ tools/oma.sh bundle runs --code on the lemmas it downloads.
+@@ -21,6 +22,7 @@ Why so strict: Lean can run arbitrary code while it compiles (#eval, macros, ela
+ A submission must not be able to touch the CI runner or forge its own verdict, so everything that could
+ execute code at compile time is refused outright. Keep the naming rules identical to lib/steps.ts.
+ """
++from datetime import datetime, timezone
+ from functools import lru_cache
+ import gzip
+ import hashlib
+@@ -111,6 +113,94 @@ def already_proved_issues(rel, ftype, pid, *, present=None):
+     return [why(min(hit, key=order.index))]
+ 
+ 
++# The limit of 3 reductions per target (26 Dec, issue #132736). The credit store registers at most 3 reductions of one
++# target (a problem or a step: oma_register_reduction), in the order their credits arrive, and never lets one go. A
++# further one was merged all the same, and it and every proof under it could then never be credited. What counts is what
++# is registered, which no file name says: an R4 can be registered and an R2 not, and a target with 3 files on main may
++# have 2 registered. So nothing is counted here: tools/full_targets.txt names each target that HAS its 3 and which they
++# are (tools/unregistered_reductions.py full, from the store), and any other reduction of it is one too many, for good.
++# An old copy of that list only misses targets, it never refuses wrongly.
++# A file is REFUSED only when the caller says when it was filed (OMA_LINT_OPENED: the pull request's created_at) and that
++# is not before the list's "from" time: a pull request opened before then, or a file whose time is not known, is judged
++# as before and only gets a warning.
++_FULL_FILE = Path(__file__).resolve().parent / "full_targets.txt"
++REDUCTION_LIMIT = 3
++
++
++def _when(text):
++    """Epoch seconds of "<digits>" or an ISO time in UTC ("2026-12-26T17:00:00Z"); None for anything else."""
++    text = (text or "").strip()
++    if re.fullmatch(r"[0-9]{9,11}", text):
++        return int(text)
++    m = re.fullmatch(r"(\d{4})-(\d\d)-(\d\d)T(\d\d):(\d\d):(\d\d)(?:\.\d+)?Z", text)
++    try:
++        return int(datetime(*map(int, m.groups()), tzinfo=timezone.utc).timestamp()) if m else None
++    except ValueError:
++        return None
++
++
++def full_targets(path=None):
++    """(from, {target: its registered numbers}) of tools/full_targets.txt. A line that is not whole is no line: a target
++    is there only with 3 or more different numbers. No file, or no "from" line: (None, ...), and nothing is refused."""
++    since, full = None, {}
++    try:
++        lines = open(path or _FULL_FILE, encoding="utf-8").read().split("\n")
++    except (OSError, UnicodeDecodeError):
++        return None, {}
++    for line in lines:
++        if line.startswith("from "):
++            since = _when(line[5:])
++        elif m := re.fullmatch(r"([A-Za-z0-9_.'\-]+)\t(\d{1,2}(?:,\d{1,2})+)", line):
++            numbers = m[2].split(",")
++            if len(set(numbers)) >= REDUCTION_LIMIT:
++                full[m[1]] = numbers
++    return since, full
++
++
++def over_limit(rel, full):
++    """What keeps a new file from ever being credited: the outermost reduction above it (or the file itself, a reduction)
++    that is one too many for its target, as {"reduction", "target", "registered"}; None when there is none."""
++    m = re.fullmatch(r"(proofs|reductions)/([A-Za-z0-9_.'\-]+)\.lean", rel)
++    if not m or not full:
++        return None
++    chain, tid = [], m[2]
++    if m[1] == "reductions":
++        r = re.fullmatch(r"(.+)\.R(\d{1,2})", tid)
++        if not r:
++            return None
++        chain.append((r[1], r[2]))
++        tid = r[1]
++    while s := _STEP.fullmatch(tid):
++        chain.append((s[1], s[2]))
++        tid = s[1]
++    for target, n in reversed(chain):
++        if target in full and n not in full[target]:
++            return {"reduction": f"{target}.R{n}", "target": target, "registered": full[target]}
++    return None
++
++
++def limit_text(rel, over):
++    """What the contributor reads, the advice early: the site keeps 300 characters of a reason."""
++    three = ", ".join(f"R{n}" for n in over["registered"])
++    if rel == f"reductions/{over['reduction']}.lean":
++        return (f"the limit of {REDUCTION_LIMIT} reductions is reached for {over['target']} ({three} are registered), so this one "
++                "could never be credited, nor any proof under it: prove a step of one of those, or take another problem")
++    return (f"{over['reduction']} is beyond the limit of {REDUCTION_LIMIT} reductions for {over['target']} ({three} are registered), "
++            "so nothing under it can be credited: prove a step of one of those, or take another problem")
++
++
++# --reduction-limit: "<when filed>\t<path>" lines of NEW files on standard input; one "<path>\t<reason>" for each that the
++# limit refuses. For a caller that knows when a file was filed and decides before any check (the batch and site lanes,
++# tools/oma.sh). No list, or a time that is not one: no answer for it, never a refusal.
++if len(sys.argv) == 2 and sys.argv[1] == "--reduction-limit":
++    _since, _full = full_targets()
++    for _line in sys.stdin.read().split("\n"):
++        _at, _, _rel = _line.partition("\t")
++        _over = over_limit(_rel, _full)
++        if _over and _since is not None and (_when(_at) or 0) >= _since:
++            print(f"{_rel}\t{limit_text(_rel, _over)}")
++    sys.exit(0)
++
+ # --base-paths <file>: those paths, one per line (a caller that runs lint where git cannot read the base, the batch
+ # check's sandbox, lists which of them the base has into OMA_LINT_BASE_FILES).
+ if len(sys.argv) == 3 and sys.argv[1] == "--base-paths":
+@@ -1026,6 +1116,19 @@ else:
+ out.update(type=ftype, problem=pid)
+ if not errors:
+     errors.extend(already_proved_issues(rel, ftype, pid))
++if not errors and ftype in ("reduction", "step"):
++    _since, _full = full_targets()
++    _over = over_limit(rel, _full)
++    _on = on_base([rel]) if _over else None
++    # (a file the base has already is a re-check or a shorter replacement: judged as before; a base that is not named or
++    # cannot be read does not say which it is: never refused)
++    if _over and rel not in (_on or ()):
++        out["overLimit"] = {k: _over[k] for k in ("reduction", "target")}
++        _at = _when(os.environ.get("OMA_LINT_OPENED", ""))
++        if _on is not None and _since is not None and _at is not None and _at >= _since:
++            errors.append(limit_text(rel, _over))
++        else:
++            out["warnings"] = [limit_text(rel, _over)]
+ if errors:
+     out.update(ok=False, errors=errors)
+     print(json.dumps(out, ensure_ascii=False))
+diff --git a/tools/oma.sh b/tools/oma.sh
+index 3b9fbab..159f4f2 100755
+--- a/tools/oma.sh
++++ b/tools/oma.sh
+@@ -546,6 +546,15 @@ run_check() {
+   rm -rf -- "$out"
+   return "$rc"
+ }
++# limit_refusal <file>: 0, and why on stdout, when the limit of 3 reductions per target keeps a new file from ever being
++# credited (tools/lint.py --reduction-limit, tools/full_targets.txt of this clone), whether or not the lint refuses it yet
++# (a far date: new work is better not started before the rule starts either); 1 when it does not, or this clone cannot say.
++limit_refusal() {
++  local said
++  said=$(printf '%s\t%s\n' 9999999999 "$1" | python3 -I "$ROOT/tools/lint.py" --reduction-limit 2>/dev/null) || return 1
++  [[ $said == "$1"$'\t'* ]] || return 1
++  printf '%s\n' "${said#*$'\t'}"
++}
+ jget() { python3 -I -c 'import json,sys;d=json.load(sys.stdin)
+ for k in sys.argv[1].split("."): d=d.get(k) if isinstance(d,dict) else None
+ print("" if d is None else d)' "$1"; }
+@@ -2578,6 +2587,8 @@ next)
+         if [ "$1" = --problem ]; then
+           challenge_says "$2" && exit 1
+           is_biology "$2" && BIO_ASK=1
++          # a step that can never be credited: said before any work on it
++          if [[ $2 =~ \.R[0-9]+\.H[0-9]+$ ]] && WHY=$(limit_refusal "proofs/$2.lean"); then die "$WHY. Nothing was taken."; fi
+         fi
+         Q="$Q&${1#--}=$(enc "$2")"; shift 2 ;;
+       --challenge) [ $# -ge 2 ] || die "--challenge needs a grand challenge's id (e.g. cancer-evolution; $SITE/biology/challenges)"; BIO_ASK=1; Q="$Q&challenge=$(enc "$2")"; shift 2 ;;
+@@ -2798,6 +2809,10 @@ elif "forbidden axioms" in r or "uses forbidden axioms" in r: c="forbidden_axiom
+ elif v == "fault": c="checker_fault"
+ else: c="compile"
+ print(c)' "$STATE/verdict.json")
++  # what the lint only warns about (the limit of 3 reductions: this file could never be credited)
++  WARN=$(python3 -I -c 'import json,sys
++for w in json.load(open(sys.argv[1])).get("warnings") or []: print("oma: WARNING:", w)' "$STATE/verdict.json" 2>/dev/null) || WARN=""
++  [ -z "$WARN" ] || printf '%s\n' "$WARN" >&2
+   TARGET="$(lease_target "$1")"; L=none; [ -f "$STATE/leases/$TARGET" ] && L="$(cat "$STATE/leases/$TARGET")"
+   # The verdict line comes first (agents and tests read it as the first line); telemetry is recorded after it, and a
+   # telemetry failure only adds a warning below.
+@@ -3031,7 +3046,22 @@ reduce)
+   if [[ $RB =~ ^[0-9a-f]{40}$ ]] && GIT_NO_LAZY_FETCH=1 git rev-parse -q --verify "$RB^{commit}" > /dev/null 2>&1; then
+     while (( N < 99 )) && { [ -e "reductions/$ID.R$N.lean" ] || GIT_NO_LAZY_FETCH=1 git rev-parse -q --verify "$RB:reductions/$ID.R$N.lean" > /dev/null 2>&1; }; do N=$((N+1)); done
+   fi
++  # The limit of 3 reductions per target, asked before anything is written: a further one could never be credited, nor any
++  # proof under it. The site says how many are registered (reductionsRegistered: the store's own rows); this clone's list
++  # and the files on main answer when it does not. OMA_REDUCE_ANYWAY=1 passes over the last one only, which is a guess.
++  if WHY=$(limit_refusal "reductions/$ID.R$N.lean"); then die "$WHY. Nothing was written."; fi
+   R="$(curl -sS -m 30 "$SITE/api/problems/$(enc "$ID")?reduction=$N&handle=$(enc "$(handle)")")"
++  read -r HAVE THREE < <(echo "$R" | python3 -I -c 'import json,sys
++try: d=json.load(sys.stdin)
++except ValueError: d={}
++r=d.get("reductionsRegistered") if isinstance(d,dict) else None
++print(*([len(r)]+[str(x).rsplit(".",1)[-1] for x in r] if isinstance(r,list) else ["?"]))') || HAVE="?"
++  if [[ $HAVE =~ ^[0-9]+$ ]]; then
++    (( HAVE < 3 )) || die "the limit of 3 reductions is reached for $ID (${THREE// /, } are registered), so a new one could never be credited, nor any proof under it: prove a step of one of those (tools/oma.sh next --problem $ID.${THREE%% *}.H1), or take another problem. Nothing was written."
++  elif [[ $RB =~ ^[0-9a-f]{40}$ && ${OMA_REDUCE_ANYWAY:-0} != 1 ]]; then
++    ONMAIN=$(GIT_NO_LAZY_FETCH=1 git --literal-pathspecs ls-tree --name-only "$RB" -- $(printf "reductions/$ID.R%d.lean " {1..99}) 2>/dev/null | wc -l) || ONMAIN=0
++    (( ONMAIN < 3 )) || die "$ID already has $ONMAIN reductions on main and only 3 can be registered; the site did not say how many are, so a new one would most likely never be credited, nor any proof under it. Prove a step of one of those, take another problem, or ask again later. Nothing was written (OMA_REDUCE_ANYWAY=1 writes it anyway)."
++  fi
+   SK="$(echo "$R" | jget reductionSkeleton)"; [ -n "$SK" ] || die "no reduction skeleton for $ID: $(echo "$R" | jget error)"
+   echo "$SK" > "reductions/$ID.R$N.lean"
+   echo "oma: wrote reductions/$ID.R$N.lean. Fill H1..Hk (2 to 4 smaller statements) and prove main,"
+diff --git a/tools/site_batch.sh b/tools/site_batch.sh
+index f87fb20..f744fed 100644
+--- a/tools/site_batch.sh
++++ b/tools/site_batch.sh
+@@ -2540,6 +2540,7 @@ for (( i = 0; i < N; i++ )); do
+     fi
+   fi
+ done
++limit_rejects   # (each file by its own time of receipt, AT)
+ # Filing order: an earlier open pull request or batch from another author, opened before this file was received, goes
+ # first. Batches: the map of every open batch's files; single pull requests: the site's list, which must be ORDER_MARGIN
+ # newer than the receipt (the claim only gives such receipts; checked again here). Unreadable: everything waits.
+diff --git a/tools/unregistered_reductions.py b/tools/unregistered_reductions.py
+index f656ad9..1e34274 100644
+--- a/tools/unregistered_reductions.py
++++ b/tools/unregistered_reductions.py
+@@ -14,6 +14,11 @@ same rows) to scan. Nothing is written anywhere.
+   python3 tools/unregistered_reductions.py sql > registered.sql
+   python3 tools/unregistered_reductions.py scan --registered registered.csv [--main DIR]
+ 
++  python3 tools/unregistered_reductions.py full --registered registered.csv --from 2027-01-02T00:00:00Z
++
++full prints tools/full_targets.txt: the targets that have their 3 registered reductions, and which (tools/lint.py, the
++limit of 3 reductions; the header kept from the present file). It reads no checkout of main.
++
+ scan prints a TSV on stdout: kind (reduction | proof), id, path, parent (the proof's reduction id; empty for a
+ reduction), and the counts on stderr. --main is a checkout of main (default: the current directory); only file
+ names under reductions/ and proofs/ are read.
+@@ -23,6 +28,7 @@ Exit codes: 0 nothing unregistered, 1 unregistered reductions found, 2 a fixed e
+   registered_partial     fewer rows than n_total (a cut export), or n_total missing or not one value
+   registered_empty       no row at all (the store is never empty: an empty export is a failed read)
+   main_unreadable        --main has no reductions/ directory
++  bad_from               --from is not a time like 2027-01-02T00:00:00Z
+ """
+ import argparse, csv, json, os, re, sys
+ 
+@@ -101,6 +107,27 @@ def scan(main, registered):
+     return rows, counts
+ 
+ 
++LIMIT = 3   # oma_register_reduction: registered reductions per target
++FULL_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "full_targets.txt")
++
++
++def full(registered, since):
++    """The text of tools/full_targets.txt: its header as it is now, the time the rule starts, one line per full target."""
++    if not re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", since or ""):
++        raise ScanError("bad_from", "--from is not a time like 2027-01-02T00:00:00Z")
++    per = {}
++    for rid in registered:
++        if m := re.fullmatch(r"([A-Za-z0-9_.'\-]+)\.R([0-9]{1,2})", rid):
++            per.setdefault(m.group(1), set()).add(m.group(2))
++    try:
++        with open(FULL_FILE, encoding="utf-8") as f:
++            header = [line.rstrip("\n") for line in f if line.startswith("#") and "no target here" not in line]
++    except OSError:
++        header = []
++    rows = [f"{t}\t{','.join(sorted(n, key=int))}" for t, n in sorted(per.items()) if len(n) >= LIMIT]
++    return "\n".join([*header, f"from {since}", *rows]) + "\n", len(rows)
++
++
+ def main(argv=None):
+     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+     sub = ap.add_subparsers(dest="cmd", required=True)
+@@ -108,10 +135,22 @@ def main(argv=None):
+     p = sub.add_parser("scan")
+     p.add_argument("--registered", required=True, help="the sql result: CSV with a header, or a JSON array")
+     p.add_argument("--main", default=".", help="a checkout of main (default: the current directory)")
++    p = sub.add_parser("full")
++    p.add_argument("--registered", required=True, help="the sql result: CSV with a header, or a JSON array")
++    p.add_argument("--from", dest="since", required=True, help="when the lint starts to refuse (2027-01-02T00:00:00Z)")
+     a = ap.parse_args(argv)
+     if a.cmd == "sql":
+         print(SQL, end="")
+         return 0
++    if a.cmd == "full":
++        try:
++            text, n = full(load_registered(a.registered), a.since)
++        except ScanError as e:
++            print(f"unregistered_reductions: {e.code}: {e}", file=sys.stderr)
++            return 2
++        print(text, end="")
++        print(f"unregistered_reductions: {n} targets have their {LIMIT} reductions", file=sys.stderr)
++        return 0
+     try:
+         rows, counts = scan(a.main, load_registered(a.registered))
+     except ScanError as e:
+diff --git a/tools/verdict_one.sh b/tools/verdict_one.sh
+index dc47b28..d13f5fa 100755
+--- a/tools/verdict_one.sh
++++ b/tools/verdict_one.sh
+@@ -1498,7 +1498,8 @@ trusted_lint() {
+   # The commit lint is checked against, so it can see the proofs on it (tools/lint.py OMA_LINT_BASE: a new twin, reduction
+   # or step proof of a target already proved is refused). Read with git (no proofs/ in this slot), through the
+   # intake's alternates when the commit came from there; no commit: those rules are skipped.
+-  local -a lint_env=(env "OMA_LINT_BASE=${lint_main:-}")
++  # When it was opened: the limit of 3 reductions refuses only a pull request opened once the rule had started.
++  local -a lint_env=(env "OMA_LINT_BASE=${lint_main:-}" "OMA_LINT_OPENED=$(jq -r '.created_at // empty' pr.json 2>/dev/null)")
+   if (( ${INTAKE_LINT:-0} )) && [[ -n ${INTAKE_ALT:-} ]]; then lint_env+=("GIT_ALTERNATE_OBJECT_DIRECTORIES=$INTAKE_ALT"); fi
+   if [ "$mode" = use ]; then
+     (cd base && "${lint_env[@]}" python3 -I tools/lint.py "$FPATH" data/catalog.json --id-cache "$RUNNER_TEMP/oma-lint-ids") > "$output" || rc=$?

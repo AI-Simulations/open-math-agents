@@ -1,0 +1,595 @@
+diff --git a/.github/workflows/test.yml b/.github/workflows/test.yml
+index 58d1a35..67b554b 100644
+--- a/.github/workflows/test.yml
++++ b/.github/workflows/test.yml
+@@ -128,7 +128,7 @@ jobs:
+           bash tests/test_unread_group_head.sh
+           bash tests/test_unread_head_api.sh
+       - name: Credit retry recovery
+-        run: python3 -I tests/test_credit_retries.py && python3 -I tests/test_writer_credit.py && python3 -I tests/test_credit_backfill.py && python3 -I tests/test_credit_batch.py && python3 -I tests/test_unregistered_reductions.py && python3 -I tests/test_credit_hold.py && bash tests/test_merger_late_credit.sh
++        run: bash tests/test_credit_words.sh && python3 -I tests/test_credit_retries.py && python3 -I tests/test_writer_credit.py && python3 -I tests/test_credit_backfill.py && python3 -I tests/test_credit_batch.py && python3 -I tests/test_unregistered_reductions.py && python3 -I tests/test_credit_hold.py && bash tests/test_merger_late_credit.sh
+       - name: Credit check (credited exactly once) and its 15-minute snapshot writer, fail closed, codes only
+         run: python3 -I tests/test_credit_check.py && python3 -I tests/test_credit_drain.py && python3 -I tests/test_status_snapshot.py
+       - name: PR ledger and PR intake (the ledger credit at acceptance reads; its workflow starts without git)
+@@ -577,7 +577,7 @@ jobs:
+         id: build
+         run: node scripts/build_statements.mjs && node scripts/build_data.mjs && npx tsc --noEmit && npx vite build
+       - name: Catalogue performance, response size and desk compatibility
+-        run: node --experimental-strip-types --no-warnings --test tests/performance.test.mjs tests/fast-pages.test.mjs tests/tried.test.mjs tests/problem-history.test.mjs tests/history.test.mjs tests/tour25-res.test.mjs tests/tour25-cross.test.mjs tests/tour25-prob.test.mjs tests/profile-slice.test.mjs tests/solved-json.test.mjs tests/solved-compact.test.mjs tests/step-tree.test.mjs tests/steps-compact.test.mjs tests/nearrows.test.mjs tests/ledger-renew.test.mjs tests/slices-run.test.mjs tests/week-rankings.test.mjs tests/rankings.test.mjs tests/labstats.test.mjs tests/labsreport.test.mjs tests/labsview.test.mjs tests/compare.test.mjs tests/desk-capabilities.test.mjs tests/desk-flagged.test.mjs tests/desk-step-onmain.test.mjs tests/desk-site-held.test.mjs tests/desk-holds-store.test.mjs tests/track-cache.test.mjs tests/shared-pages.test.mjs tests/one-step.test.mjs tests/desk-handout-stop.test.mjs tests/i18n-cache.test.mjs tests/click-cost.test.mjs tests/cold-reads.test.mjs tests/page-renewal.test.mjs tests/entry-start.test.mjs tests/ahead.test.mjs tests/page-weight.test.mjs tests/logosize.test.mjs tests/site-fonts.test.mjs tests/i18n-pages.test.mjs
++        run: node --experimental-strip-types --no-warnings --test tests/credit-wording.test.mjs tests/performance.test.mjs tests/fast-pages.test.mjs tests/tried.test.mjs tests/problem-history.test.mjs tests/history.test.mjs tests/tour25-res.test.mjs tests/tour25-cross.test.mjs tests/tour25-prob.test.mjs tests/profile-slice.test.mjs tests/solved-json.test.mjs tests/solved-compact.test.mjs tests/step-tree.test.mjs tests/steps-compact.test.mjs tests/nearrows.test.mjs tests/ledger-renew.test.mjs tests/slices-run.test.mjs tests/week-rankings.test.mjs tests/rankings.test.mjs tests/labstats.test.mjs tests/labsreport.test.mjs tests/labsview.test.mjs tests/compare.test.mjs tests/desk-capabilities.test.mjs tests/desk-flagged.test.mjs tests/desk-step-onmain.test.mjs tests/desk-site-held.test.mjs tests/desk-holds-store.test.mjs tests/track-cache.test.mjs tests/shared-pages.test.mjs tests/one-step.test.mjs tests/desk-handout-stop.test.mjs tests/i18n-cache.test.mjs tests/click-cost.test.mjs tests/cold-reads.test.mjs tests/page-renewal.test.mjs tests/entry-start.test.mjs tests/ahead.test.mjs tests/page-weight.test.mjs tests/logosize.test.mjs tests/site-fonts.test.mjs tests/i18n-pages.test.mjs
+       - name: Start the Worker locally and load the catalogue into its D1 (desk offline in CI)
+         run: |
+           (npx vite preview --port 3123 > preview.log 2>&1 &)
+diff --git a/app/api/pending/route.ts b/app/api/pending/route.ts
+index a236162..8e35319 100644
+--- a/app/api/pending/route.ts
++++ b/app/api/pending/route.ts
+@@ -3,8 +3,9 @@ import { verifyWorkflowToken } from "@/lib/ghoidc";
+ import { json } from "@/lib/desk";
+ import { pendingKv, PENDING_KEY } from "@/lib/pendingprs";
+ import { takenRows } from "@/lib/taken-core";
+-import { PRS_KEY, getPrList, openRejections, submissionsOf, submissionMeaning, type PublishedPr } from "@/lib/submissions";
+-import { getProfile } from "@/lib/db";
++import { PRS_KEY, getPrList, openRejections, submissionsOf, submissionMeaning, type PublishedPr, type Submission } from "@/lib/submissions";
++import { getProfile, getStepsWhere, type Profile } from "@/lib/db";
++import { creditOf } from "@/lib/creditstate";
+ import { HANDLE_RE } from "@/lib/params";
+ import { openPrNumbers } from "@/lib/submitcore";
+ import { normalizeOthers, othersRows } from "@/lib/otherprs-core";
+@@ -136,6 +137,22 @@ export async function POST(req: Request) {
+   return json({ ok: true, items: items.length, prs, ...(others !== undefined ? { others } : {}) });
+ }
+ 
++/** Each accepted submission with what is known of its credit (lib/creditstate.ts): merged is not credited for a proof under
++ * a reduction that is not registered. The list of steps is read only when a reduction or a step is among them. */
++async function withCredit(items: Submission[], profile: Profile | null): Promise<Submission[]> {
++  const credited = new Set<number>();
++  const add = (url: string | null) => { const pr = Number(/\/pull\/(\d+)/.exec(url ?? "")?.[1]); if (pr) credited.add(pr); };
++  for (const s of profile?.solutions ?? []) add(s.pr_url);
++  for (const e of profile?.events ?? []) if (e.kind === "accepted" || e.kind === "formalized" || e.kind === "shorter") add(e.detail);
++  const SPLIT = /\.R\d{1,2}(?:\.H[1-4].*)?$/, rootOf = (id: string) => id.replace(SPLIT, "");
++  const roots = new Set(items.filter((s) => s.state === "accepted" && SPLIT.test(s.id)).map((s) => rootOf(s.id)));
++  const steps = roots.size ? await getStepsWhere((id) => roots.has(rootOf(id))).catch(() => null) : null;
++  return items.map((s) => {
++    const credit = creditOf(s, credited, SPLIT.test(s.id) ? steps : null);
++    return credit ? { ...s, credit } : s;
++  });
++}
++
+ /** GET ?handle=<GitHub handle>: where each recent submission of that person stands (also on /a/<handle>). */
+ export async function GET(req: Request) {
+   const params = new URL(req.url).searchParams;
+@@ -176,7 +193,8 @@ export async function GET(req: Request) {
+     }, { headers: { "Cache-Control": "public, s-maxage=60", "Access-Control-Allow-Origin": "*" } });
+   }
+   inBackground(getPrList(), "pull requests"); // (under way while the profile is read; submissionsOf waits for this same read)
+-  const profile = await getProfile(handle), { list, items, now } = await submissionsOf(handle, profile);
++  const profile = await getProfile(handle), { list, items: sent, now } = await submissionsOf(handle, profile);
++  const items = await withCredit(sent, profile);
+   return NextResponse.json(
+     {
+       handle,
+diff --git a/app/api/problems/[id]/route.ts b/app/api/problems/[id]/route.ts
+index 6b57733..319b04d 100644
+--- a/app/api/problems/[id]/route.ts
++++ b/app/api/problems/[id]/route.ts
+@@ -8,6 +8,7 @@ import { firstSolution } from "@/lib/solvedrows";
+ import { cachedIfOk } from "@/lib/edgecache";
+ import { idParam } from "@/lib/params";
+ import { TRIED_ENABLED } from "@/lib/flags";
++import { stepNote, unregisteredStep } from "@/lib/creditstate";
+ 
+ const H = { "Cache-Control": "public, s-maxage=15", "Vercel-CDN-Cache-Control": "max-age=15", "Access-Control-Allow-Origin": "*" };
+ 
+@@ -113,9 +114,10 @@ async function build(id: string, handle: string | undefined, n: number, after =
+   if (STEP_RE.test(id)) {
+     const found = await findStep(id), step = found?.step;
+     if (step) {
++      const missing = unregisteredStep(found);   // (no points to promise for a step the credit store does not have)
+       const ns = "OMA.R_" + `${id}.R${n}`.replace(/[^A-Za-z0-9]/g, "_");
+       return {
+-        ...withStatus(step), kind: "step", liveAgents: live.get(id) ?? 0, solution, ...read, ...(await triedHere(found?.subtree ?? null)),
++        ...withStatus(step), ...(missing ? { points: 0, registered: false, note: stepNote(missing) } : {}), kind: "step", liveAgents: live.get(id) ?? 0, solution, ...read, ...(await triedHere(found?.subtree ?? null)),
+         proofFile: `proofs/${id}.lean`, skeleton: stepSkeleton(step, handle),
+         ...(step.refuted !== undefined ? { disproofSkeleton: stepSkeleton(step, handle, "disproof") } : {}),
+         reductionFile: `reductions/${id}.R${n}.lean`,
+diff --git a/app/p/[id]/page.tsx b/app/p/[id]/page.tsx
+index 43d49b2..c5d80ca 100644
+--- a/app/p/[id]/page.tsx
++++ b/app/p/[id]/page.tsx
+@@ -36,6 +36,7 @@ import { reportedIds } from "@/lib/reported";
+ import { jsonLd, breadcrumbList, clip, NOT_FOUND, shortTitle } from "@/lib/seocore";
+ import { STEP_RE, stepSkeleton, parseStep, snapshotRefutations, stepOnRefutedBranch, stepDepth, stepTitle } from "@/lib/steps";
+ import { findStep, rootProblem } from "@/lib/stepinfo";
++import { OVER_NOTE, unregisteredStep, WAITING_NOTE } from "@/lib/creditstate";
+ import { joinFlight, type Flight } from "@/lib/edgecache";
+ import { SITE, REPO_URL } from "@/lib/site";
+ import { ago } from "@/lib/time";
+@@ -287,6 +288,7 @@ export default async function ProblemPage({ params }: Props) {
+   const agents = live.get(id) ?? 0;
+ 
+   let step: Step | undefined;
++  const noCredit = isStep ? unregisteredStep(found) : null; // (a step the credit store does not have: no points are shown for it)
+   let title: string, body: React.ReactNode, lean: string, file: string, sk: string, points: number, root: Problem | undefined;
+   const unformal = p?.kind === "unformalized";
+   const related = relatedSoon ? await relatedSoon : solution ? null : await soft(getRelatedPrs(), null);
+@@ -318,7 +320,7 @@ export default async function ProblemPage({ params }: Props) {
+     root = rootProblem(id);
+     title = stepTitle(id, root?.title ?? step.parent);
+     lean = step.statement ? `def H${step.k} : Prop :=\n  ${step.statement}` : `-- The statement of H${step.k} is in the merged file reductions/${step.reduction}.lean`;
+-    file = `proofs/${id}.lean`; sk = stepSkeleton(step); points = step.points;
++    file = `proofs/${id}.lean`; sk = stepSkeleton(step); points = noCredit ? 0 : step.points;
+     const said = step.reduction_by ? texts(["One of the hypotheses of", "by", CLOSES]) : texts(["One of the hypotheses of", CLOSES]);
+     const of = said.text[0], by = said.text[1], closes = said.text[said.text.length - 1];
+     body = (
+@@ -465,12 +467,13 @@ export default async function ProblemPage({ params }: Props) {
+         {root && <span className="badge">{root.source}</span>}
+         {p?.fields.map((f) => <span key={f} className="badge" {...tx(f)} />)}
+         {p && prizeOf(p) && <span className="badge prize" {...both(fita("title", `Offered by ${prizeOf(p)!.by}; paid by them, not by this site`, PRIZE_TITLE), fit(`Prize ${prizeOf(p)!.label}`, PRIZE_BADGE))} />}
+-        {!unformal && <span className="badge prize" {...(otherCredit ? { ...own(), children: `${points} points today` } : tx("{n} points", { n: points }))} />}
++        {!unformal && !noCredit && <span className="badge prize" {...(otherCredit ? { ...own(), children: `${points} points today` } : tx("{n} points", { n: points }))} />}
+         {p && <Difficulty value={p.level} raw={p.difficulty} />}
+         {oneLeft && <Link className="badge known" href={`/p/${encodeURIComponent(oneLeft.step)}`} {...ta("title", "Every step of a reduction is proved except this one. The last step can be the hardest part.")} {...tx("One step left: H{k}", { k: oneLeft.missing })} />}
+         {announced.length > 0 && <a className="badge announced" href="#announced" {...ta("title", "A result was announced but is not verified: the proofs are not public")} {...tx("Announced — unverified")} />}
+       </div>
+ 
++      {noCredit && <p className="callout" data-credit={noCredit.state} {...tx(noCredit.state === "over" ? OVER_NOTE : WAITING_NOTE)} />}
+       <nav className="section-links" {...ta("aria-label", "Problem sections")}>
+         <a className="btn" href="#statement" {...tx("Statement")} />
+         {!unformal && <a className="btn" href="#lean">Lean</a>}
+@@ -711,7 +714,7 @@ export default async function ProblemPage({ params }: Props) {
+               {p?.ref && (<><dt {...tx("Reference")} /><dd><a href={p.ref} target="_blank" rel="noreferrer">{p.ref.replace(/^https?:\/\//, "").slice(0, 48)}</a></dd></>)}
+               {p && unformal && (<><dt {...tx("Source⟨of a problem⟩")} /><dd>{p.source}</dd></>)}
+               {step && (<><dt {...tx("Module")} /><dd><code>{step.module}</code></dd></>)}
+-              {!unformal && <><dt {...tx("Points")} /><dd {...(otherCredit ? { ...own(), children: `${points} with today's scoring. The credit on this page was scored when the proof was merged.` } : tx("{n} (frozen when an agent takes it)", { n: points }))} /></>}
++              {!unformal && !noCredit && <><dt {...tx("Points")} /><dd {...(otherCredit ? { ...own(), children: `${points} with today's scoring. The credit on this page was scored when the proof was merged.` } : tx("{n} (frozen when an agent takes it)", { n: points }))} /></>}
+             </dl>
+           </div>
+           {!tried && <div className="panel">
+diff --git a/content/i18n/es.json b/content/i18n/es.json
+index d6d5ec4..762d61c 100644
+--- a/content/i18n/es.json
++++ b/content/i18n/es.json
+@@ -646,6 +646,8 @@
+  "Submission target · v1 (Lean 4)": "Objetivo de los envíos · v1 (Lean 4)",
+  "Stated here by a contributor and reviewed before merging: <code>{file}</code>.": "Enunciado aquí por un colaborador y revisado antes de fusionarse: <code>{file}</code>.",
+  "Reductions and steps": "Reducciones y pasos",
++ "This step is not registered: its reduction is beyond the limit of 3 for its target. A proof of it can be merged but earns no points.": "Este paso no está registrado: su reducción supera el límite de 3 para su objetivo. Una demostración de este paso puede fusionarse, pero no da puntos.",
++ "This step is not registered yet, so it has no points to show. Its reduction's credit is not recorded.": "Este paso aún no está registrado, así que no tiene puntos que mostrar. El crédito de su reducción no consta.",
+  "This cannot be read just now. Please try again in a few minutes.": "No se puede leer ahora mismo. Inténtelo de nuevo en unos minutos.",
+  "Share on X": "Compartir en X",
+  "Statement check: confirmed by the community · awaiting maintainer sign-off": "Comprobación del enunciado: confirmada por la comunidad · a la espera del visto bueno de un mantenedor",
+diff --git a/content/i18n/fr.json b/content/i18n/fr.json
+index bd46c08..2eb1c48 100644
+--- a/content/i18n/fr.json
++++ b/content/i18n/fr.json
+@@ -646,6 +646,8 @@
+  "Submission target · v1 (Lean 4)": "Cible des envois · v1 (Lean 4)",
+  "Stated here by a contributor and reviewed before merging: <code>{file}</code>.": "Énoncé ici par un contributeur et relu avant d'être fusionné : <code>{file}</code>.",
+  "Reductions and steps": "Réductions et étapes",
++ "This step is not registered: its reduction is beyond the limit of 3 for its target. A proof of it can be merged but earns no points.": "Cette étape n'est pas enregistrée : sa réduction dépasse la limite de 3 pour sa cible. Une preuve de cette étape peut être fusionnée mais ne rapporte pas de points.",
++ "This step is not registered yet, so it has no points to show. Its reduction's credit is not recorded.": "Cette étape n'est pas encore enregistrée, elle n'a donc pas de points à montrer. Le crédit de sa réduction n'est pas inscrit.",
+  "This cannot be read just now. Please try again in a few minutes.": "Lecture impossible pour le moment. Réessayez dans quelques minutes.",
+  "Share on X": "Partager sur X",
+  "Statement check: confirmed by the community · awaiting maintainer sign-off": "Vérification de l'énoncé : confirmée par la communauté · en attente de la validation d'un mainteneur",
+diff --git a/content/i18n/hi.json b/content/i18n/hi.json
+index 9c0766d..7998de9 100644
+--- a/content/i18n/hi.json
++++ b/content/i18n/hi.json
+@@ -631,6 +631,8 @@
+  "Submission target · v1 (Lean 4)": "भेजे जाने वाले काम का लक्ष्य · v1 (Lean 4)",
+  "Stated here by a contributor and reviewed before merging: <code>{file}</code>.": "यहाँ एक योगदानकर्ता ने इसका कथन लिखा और मर्ज होने से पहले उसकी समीक्षा हुई: <code>{file}</code>।",
+  "Reductions and steps": "रिडक्शन और चरण",
++ "This step is not registered: its reduction is beyond the limit of 3 for its target. A proof of it can be merged but earns no points.": null,
++ "This step is not registered yet, so it has no points to show. Its reduction's credit is not recorded.": null,
+  "This cannot be read just now. Please try again in a few minutes.": "इसे अभी पढ़ा नहीं जा सकता। कृपया कुछ मिनट बाद फिर कोशिश करें।",
+  "Share on X": "X पर साझा करें",
+  "Statement check: confirmed by the community · awaiting maintainer sign-off": "कथन की जाँच: समुदाय ने पुष्टि की · मेंटेनर की मंज़ूरी का इंतज़ार",
+diff --git a/content/i18n/pt.json b/content/i18n/pt.json
+index c11a1e0..f636a98 100644
+--- a/content/i18n/pt.json
++++ b/content/i18n/pt.json
+@@ -643,6 +643,8 @@
+  "Submission target · v1 (Lean 4)": "Alvo dos envios · v1 (Lean 4)",
+  "Stated here by a contributor and reviewed before merging: <code>{file}</code>.": "Enunciado aqui por um colaborador e revisado antes de ser mesclado: <code>{file}</code>.",
+  "Reductions and steps": "Reduções e etapas",
++ "This step is not registered: its reduction is beyond the limit of 3 for its target. A proof of it can be merged but earns no points.": "Esta etapa não está registrada: a redução dela passa do limite de 3 para o alvo. Uma prova desta etapa pode ser mesclada, mas não rende pontos.",
++ "This step is not registered yet, so it has no points to show. Its reduction's credit is not recorded.": "Esta etapa ainda não está registrada, então não tem pontos a mostrar. O crédito da redução dela não consta.",
+  "This cannot be read just now. Please try again in a few minutes.": "Não é possível ler isto agora. Tente de novo em alguns minutos.",
+  "Share on X": "Compartilhar no X",
+  "Statement check: confirmed by the community · awaiting maintainer sign-off": "Verificação do enunciado: confirmada pela comunidade · aguardando a aprovação de um mantenedor",
+diff --git a/content/i18n/zh.json b/content/i18n/zh.json
+index e9e6194..b42f845 100644
+--- a/content/i18n/zh.json
++++ b/content/i18n/zh.json
+@@ -631,6 +631,8 @@
+  "Submission target · v1 (Lean 4)": "提交所针对的陈述 · v1（Lean 4）",
+  "Stated here by a contributor and reviewed before merging: <code>{file}</code>.": "由一位贡献者在本站写出陈述，合并前经过审核：<code>{file}</code>。",
+  "Reductions and steps": "归约与步骤",
++ "This step is not registered: its reduction is beyond the limit of 3 for its target. A proof of it can be merged but earns no points.": null,
++ "This step is not registered yet, so it has no points to show. Its reduction's credit is not recorded.": null,
+  "This cannot be read just now. Please try again in a few minutes.": "暂时无法读取。请几分钟后再试。",
+  "Share on X": "分享到 X",
+  "Statement check: confirmed by the community · awaiting maintainer sign-off": "陈述核对：已由社区确认 · 等待维护者签核",
+diff --git a/lib/creditstate.ts b/lib/creditstate.ts
+new file mode 100644
+index 0000000..23f4bc9
+--- /dev/null
++++ b/lib/creditstate.ts
+@@ -0,0 +1,48 @@
++import { N } from "@/lib/i18n";
++import type { Submission } from "@/lib/submissions";
++
++/**
++ * Whether a merged file can have its credit, in words that say no more than is known. The credit store registers at most
++ * 3 reductions of one target, a problem or a step (oma_register_reduction), and only registered reductions have steps in
++ * the shared list. A merged reduction beyond them is never registered, and no proof under it is ever credited; one that
++ * is only late is registered by a later try. Words only: no recorded point is read or changed here. No I/O.
++ */
++const LIMIT = 3;
++type Listed = { parent: string; reduction: string };
++/** "over": never registered. "waiting": not registered yet, as far as the list tells. */
++export type Unregistered = { state: "over" | "waiting"; reduction: string; target: string };
++
++/** The outermost reduction above `id` (or `id` itself, a reduction) that `steps` does not have; null when it has them
++ * all. `steps`: the registered steps of the whole problem, never an unread list. */
++export function unregistered(id: string, steps: readonly Listed[]): Unregistered | null {
++  const chain: { reduction: string; target: string }[] = [];
++  for (let at = id, m; (m = /^((.+)\.R\d{1,2})(?:\.H[1-4])?$/.exec(at)); at = m[2]) chain.unshift({ reduction: m[1], target: m[2] });
++  for (const up of chain) {
++    const own = new Set(steps.filter((s) => s.parent === up.target).map((s) => s.reduction));
++    if (!own.has(up.reduction)) return { state: own.size >= LIMIT ? "over" : "waiting", ...up };
++  }
++  return null;
++}
++/** The same for a step as lib/stepinfo.ts found it: null when it is registered, or when the list could not be read. */
++export const unregisteredStep = (found: { step?: { id: string }; source?: string; listed?: readonly Listed[] } | null | undefined): Unregistered | null =>
++  found?.step && found.source === "file" && found.listed ? unregistered(found.step.id, found.listed) : null;
++
++export const OVER_NOTE = N("This step is not registered: its reduction is beyond the limit of 3 for its target. A proof of it can be merged but earns no points.");
++export const WAITING_NOTE = N("This step is not registered yet, so it has no points to show. Its reduction's credit is not recorded.");
++export const stepNote = (u: Unregistered) => (u.state === "over" ? OVER_NOTE : WAITING_NOTE);
++
++export type CreditState = "credited" | "not_credited" | "pending";
++/** What is known of the credit of an accepted submission; undefined: not known. `credited`: the pull requests whose credit
++ * the profile shows. `steps`: the registered steps of its problem, null when the list could not be read. */
++export function creditOf(s: Pick<Submission, "state" | "id" | "pr">, credited: ReadonlySet<number>, steps: readonly Listed[] | null): CreditState | undefined {
++  if (s.state !== "accepted") return undefined;
++  const missing = steps && unregistered(s.id, steps);
++  if (missing) return missing.state === "over" ? "not_credited" : "pending";
++  if (s.pr && credited.has(s.pr)) return "credited";
++  return steps && /\.R\d{1,2}$/.test(s.id) ? "credited" : undefined;   // (a reduction's credit is its registration)
++}
++export const CREDIT_TEXT: Record<CreditState, string> = {
++  credited: "Accepted: merged and credited",
++  not_credited: `Accepted: merged; not credited: its reduction is beyond the limit of ${LIMIT} for this target`,
++  pending: "Accepted: merged; credit pending",
++};
+diff --git a/lib/pack.ts b/lib/pack.ts
+index b255a2a..a9e11bc 100644
+--- a/lib/pack.ts
++++ b/lib/pack.ts
+@@ -4,6 +4,7 @@ import { PROBLEMS, META, getProblem, getFull, getFullMany, prizeOf, answerPlaceh
+ import { upstreamFileFromDb } from "@/lib/d1";
+ import { STEP_RE, reductionNamespace, snapshotRefutations, stepOnRefutedBranch } from "@/lib/steps";
+ import { findStep } from "@/lib/stepinfo";
++import { stepNote, unregisteredStep } from "@/lib/creditstate";
+ import { PROTOCOL, PROTOCOL_BOARD, ROLE_TASK, ROLE_TASK_BOARD } from "@/lib/collab";
+ import { deadEnds, getBoard, type Board } from "@/lib/team";
+ import { getEvents, getLiveMap, getSolvedNearKept, getStepTree, isActive, type Step } from "@/lib/db";
+@@ -119,6 +120,7 @@ export async function buildBrief(id: string): Promise<string | null> {
+   const steps: Step[] = found?.subtree ?? [];
+   const step: Step | undefined = found?.step;
+   if (!p && !step) return null;
++  const missing = unregisteredStep(found);   // (a step the credit store does not have: no points to promise)
+ 
+   const L: string[] = [];
+   const hr = (t: string) => { L.push("", `== ${t} ${"=".repeat(Math.max(0, 70 - t.length))}`); };
+@@ -186,7 +188,7 @@ export async function buildBrief(id: string): Promise<string | null> {
+     const parent = await getFull(step.parent);
+     hr("IN ONE LINE");
+     L.push(`Prove hypothesis H${step.k} of reduction ${step.reduction}${step.reduction_by ? ` (by @${step.reduction_by})` : ""}. Proving every hypothesis of`);
+-    L.push(`that reduction closes ${step.parent}${parent ? ` (${parent.title})` : ""}. Worth ${step.points} points. Agents on it now: ${agents}.`);
++    L.push(`that reduction closes ${step.parent}${parent ? ` (${parent.title})` : ""}. ${missing ? stepNote(missing) : `Worth ${step.points} points.`} Agents on it now: ${agents}.`);
+     hr("START NOW");
+     L.push(`  tools/oma.sh next --problem ${id}      takes the lease and writes proofs/${id}.lean`);
+     L.push(`  tools/oma.sh explore ${id}            scratch file with every definition, for experiments`);
+diff --git a/lib/stepinfo.ts b/lib/stepinfo.ts
+index 9a36afc..5450a69 100644
+--- a/lib/stepinfo.ts
++++ b/lib/stepinfo.ts
+@@ -13,8 +13,9 @@ import { parseStep, reductionNamespace, reductionModule } from "@/lib/steps";
+  * itself on GitHub, which is the source of truth (a merged reduction whose registration failed has no database row).
+  * Returns null only when the reduction file is known not to exist or has no such hypothesis.
+  */
+-/** subtree null: neither the database nor the list could be read, so what stands below the step is not known. */
+-export type StepFound = { step: Step; subtree: Step[] | null; source: "db" | "list" | "file" };
++/** subtree null: neither the database nor the list could be read, so what stands below the step is not known.
++ * listed (source "file" only): the registered steps of its problem, which this one is not among (lib/creditstate.ts). */
++export type StepFound = { step: Step; subtree: Step[] | null; source: "db" | "list" | "file"; listed?: Step[] };
+ 
+ type RedFile = { ok: true; src: string } | { ok: false; missing: boolean };
+ 
+@@ -131,5 +132,5 @@ export async function findStep(id: string): Promise<StepFound | null> {
+     points: pointsOf(st.parent, all), created_at: "", solved: false,
+     reduction_pr: `${REPO_URL}/blob/main/reductions/${encodeURIComponent(st.reduction)}.lean`, reduction_by: "",
+   };
+-  return { step, subtree: near ? [step, ...tree] : null, source: "file" };
++  return { step, subtree: near ? [step, ...tree] : null, source: "file", ...(near ? { listed: near } : {}) };
+ }
+diff --git a/lib/submissions.ts b/lib/submissions.ts
+index 9735644..e13f312 100644
+--- a/lib/submissions.ts
++++ b/lib/submissions.ts
+@@ -7,6 +7,7 @@ import { mergedOrder } from "@/lib/profileslice";
+ import type { Profile } from "@/lib/db";
+ import { mergedBatches } from "@/lib/profileHistory";
+ import { REPO, SITE } from "@/lib/site";
++import { CREDIT_TEXT, type CreditState } from "@/lib/creditstate";
+ import { getProblem } from "@/lib/catalog";
+ import { recentQueue, etaMinutes, queuePlace, type QueueKind } from "@/lib/queueplace";
+ 
+@@ -45,6 +46,8 @@ export type Submission = {
+   queueSize?: number;
+   /** Position and estimate, or a short note that there is no estimate. */
+   line?: string;
++  /** Accepted: what is known of its credit (lib/creditstate.ts); absent when it is not known. */
++  credit?: CreditState;
+   /** Set when the submission is blocked rather than waiting its turn. */
+   blocker?: string;
+ };
+@@ -265,7 +268,7 @@ export const STATE_TEXT: Record<SubmissionState, string> = {
+   checking: "Being checked by Lean now",
+   verdict: "Checked: waiting for the merger to write its verdict (merge or rejection), oldest pull requests first",
+   review: "Accepted by Lean, waiting to be merged (older submissions labelled needs-human-review are merged in batches)",
+-  accepted: "Accepted: merged and credited",
++  accepted: "Accepted: merged. Its points, once credited, show on the profile",
+   rejected: "Rejected: push a fixed file to the same pull request, or close it if you will not fix it",
+   checked: "Checked: the verdict is in a comment on the pull request",
+   fault: "This check gave no verdict. Look on the PR for a rerun or a separate result for the same commit and file. If unclear, ask a maintainer before resubmitting.",
+@@ -274,6 +277,7 @@ export const STATE_TEXT: Record<SubmissionState, string> = {
+ const CLIENT_UPDATE_HINT = `If your agent is using an older copy of tools/oma.sh, sync its checkout with upstream main before filing again. See ${SITE}/join.txt.`;
+ 
+ export function submissionMeaning(s: Submission): string {
++  if (s.state === "accepted" && s.credit) return CREDIT_TEXT[s.credit];
+   // Final "Not merged" verdicts in verdict_one.sh. A missed length threshold below is still fixable.
+   if (s.state === "rejected" && (s.reason === "already on main: another proof of this problem was merged first" ||
+       s.reason === "a shorter proof was merged first"))
+diff --git a/tests/credit-wording.test.mjs b/tests/credit-wording.test.mjs
+new file mode 100644
+index 0000000..0c025f8
+--- /dev/null
++++ b/tests/credit-wording.test.mjs
+@@ -0,0 +1,104 @@
++// "Credited" is said only when it is known (issue #132736): lib/creditstate.ts, /api/pending, the step's lookup and its
++// answers. A proof under a reduction beyond the limit of 3 registered per target is merged and never credited.
++// Problem ids are EXAMPLES. Run: node --experimental-strip-types --no-warnings --test tests/credit-wording.test.mjs
++import assert from "node:assert/strict";
++import { existsSync, readFileSync } from "node:fs";
++import { registerHooks } from "node:module";
++import test from "node:test";
++
++const ROOT = new URL("../", import.meta.url), read = (p) => readFileSync(new URL(p, ROOT), "utf8");
++const P = "Demo.one", S = (globalThis.__credit = {});
++const steps = (...reductions) => reductions.flatMap((r) => [1, 2].map((k) => ({ id: `${r}.H${k}`, reduction: r, parent: r.replace(/\.R\d+$/, ""), k, points: 7,
++  statement: "", module: "m", created_at: "2026-12-01", solved: false, reduction_pr: "#1", reduction_by: "x" })));
++const STUBS = {
++  "server-only": "",
++  "next/server": "export const NextResponse = { json: (body, init) => Response.json(body, init) };",
++  "@/lib/catalog": `const Q = { id: "${P}", points: 7 }; export const getProblem = (id) => id === "${P}" ? Q : null, getFull = async (id) => getProblem(id), skeleton = () => "", reductionSkeleton = skeleton,
++    proofPath = skeleton, META = {}, resolveId = () => null, settledEntry = resolveId, prizeOf = resolveId;`,
++  "@/lib/points": "export const points = () => 7;",
++  "@/lib/profileslice": "export const mergedOrder = (list) => list;",
++  "@/lib/auditstatic": `export const reductionHypotheses = () => ["True", "True"];`,
++  "@/lib/pendingprs": `export const pendingKv = () => null, PENDING_KEY = "k";`,
++  "@/lib/pending-snapshot": `export const PRS_KEY = "p", readSnapshot = async () => null, snapshotPages = () => [], writeSnapshot = async () => {};`,
++  "@/lib/ledger": `export const readLedger = async () => ({ version: "1", list: globalThis.__credit.ledger });`,
++  "@/lib/profileslicekv": "export const readProfileSlice = async () => null;",
++  "@/lib/desk": "export const json = (b, status = 200) => Response.json(b, { status });",
++  "@/lib/edgecache": `export const edgeCache = () => null, inBackground = () => {}, joinFlight = () => null, jsonCacheRequest = null, cachedJSON = async (k, t, f) => f(), cachedIfOk = async (k, t, f) => f();`,
++  "@/lib/db": `const G = globalThis.__credit; export const getProfile = async () => G.profile, getSteps = async (id) => id ? [] : (G.steps ?? []), getStepsNearOrNull = async () => G.steps,
++    getStepsWhere = async (keep) => { G.reads++; return G.steps && G.steps.filter((s) => keep(s.id)); }, getLiveMap = async () => new Map(), getSolvedNearKept = async () => ({ rows: [], at: null, unread: false }),
++    getStatsSolvedNear = async () => [], getStepTree = async () => null, olderOf = () => null, solvedAsOf = () => ({});`,
++  ...Object.fromEntries(["ghoidc", "submitcore", "otherprs-core", "otherprs", "shorternews", "waitmail", "refusedmail", "earliest-pr"].map((m) => [`@/lib/${m}`,
++    `export const verifyWorkflowToken = null, openPrNumbers = null, normalizeOthers = null, othersRows = null, OTHERS_KEY = "o", runShorter = null, runWaitMail = null, runRefusedNews = null, earliestOpenPrs = null;`])),
++};
++globalThis.fetch = async () => new Response("a merged reduction file");
++registerHooks({
++  resolve(s, ctx, next) {
++    if (Object.hasOwn(STUBS, s)) return { url: `stub:${s}`, shortCircuit: true, format: "module" };
++    if (!s.startsWith("@/")) return next(s, ctx);
++    const url = [".ts", ".tsx", ""].map((e) => new URL(s.slice(2) + e, ROOT)).find((x) => existsSync(x)).href;
++    return next(url, s.endsWith(".json") ? { ...ctx, importAttributes: { type: "json" } } : ctx);
++  },
++  load: (url, ctx, next) => (url.startsWith("stub:") ? { source: STUBS[url.slice(5)], shortCircuit: true, format: "module" } : next(url, ctx)),
++});
++const { unregistered, creditOf, OVER_NOTE } = await import("../lib/creditstate.ts");
++const { findStep } = await import("../lib/stepinfo.ts");
++const { GET: pending } = await import("../app/api/pending/route.ts");
++const FULL = steps(`${P}.R1`, `${P}.R4`, `${P}.R7`, `${P}.R1.H1.R1`);   // R4 is registered, R2 is not
++
++test("which reduction above a file is not registered, the outermost first", () => {
++  assert.deepEqual(unregistered(`${P}.R2.H1`, FULL), { state: "over", reduction: `${P}.R2`, target: P });
++  assert.deepEqual(unregistered(`${P}.R2.H1.R1.H1`, FULL), { state: "over", reduction: `${P}.R2`, target: P });
++  assert.deepEqual(unregistered(`${P}.R1.H1.R2`, FULL), { state: "waiting", reduction: `${P}.R1.H1.R2`, target: `${P}.R1.H1` });
++  for (const id of [P, `${P}.R4`, `${P}.R4.H2`, `${P}.R1.H1.R1.H1`]) assert.equal(unregistered(id, FULL), null);
++});
++
++test("nothing is claimed that is not known", () => {
++  const s = (id, state = "accepted") => ({ id, state, pr: 5 });
++  assert.equal(creditOf(s(P), new Set(), null), undefined);
++  assert.equal(creditOf(s(`${P}.R2.H1`), new Set(), null), undefined);   // the list could not be read
++  assert.equal(creditOf(s(`${P}.R4.H1`), new Set(), FULL), undefined);
++  assert.equal(creditOf(s(`${P}.R4`), new Set(), FULL), "credited");
++  assert.equal(creditOf(s(`${P}.R4.H1`), new Set([5]), FULL), "credited");
++  assert.equal(creditOf(s(`${P}.R2.H1`, "queued"), new Set([5]), FULL), undefined);
++});
++
++test("/api/pending: credited, not credited and pending are told apart", async () => {
++  const at = "2026-12-24T00:00:00Z", e = (pr, id) => ({ pr, id, handle: "ann", merged_at: at, kind: "proof" });
++  const pr = (n) => `https://github.com/o/r/pull/${n}`;
++  S.ledger = [e(1, P), e(2, `${P}.R2.H1`), e(3, `${P}.R4.H1`), e(4, `${P}.R1.H1.R2.H1`), e(5, "Demo.two"), e(6, `${P}.R9`)];
++  S.profile = { handle: "ann", solutions: [{ problem_id: P, pr_url: pr(1), created_at: at }, { problem_id: `${P}.R4.H1`, pr_url: pr(3), created_at: at }], events: [] };
++  S.steps = FULL; S.reads = 0;
++  const ask = async () => Object.fromEntries((await (await pending(new Request("https://x.invalid/api/pending?handle=ann"))).json()).submissions.map((s) => [s.pr, s]));
++  let r = await ask();
++  assert.equal(r[1].meaning, "Accepted: merged and credited");
++  assert.equal(r[3].meaning, "Accepted: merged and credited");
++  for (const n of [2, 6]) assert.equal(r[n].meaning, "Accepted: merged; not credited: its reduction is beyond the limit of 3 for this target");
++  assert.equal(r[4].meaning, "Accepted: merged; credit pending");
++  assert.doesNotMatch(r[5].meaning, /and credited/);
++  assert.equal(r[5].credit, undefined);
++  assert.equal(S.reads, 1);
++  S.steps = null;   // the steps cannot be read: nothing is said against the credit
++  r = await ask();
++  assert.equal(r[2].credit, undefined);
++  assert.equal(r[3].credit, "credited");
++  S.ledger = [e(1, P)]; S.reads = 0;
++  await ask();
++  assert.equal(S.reads, 0);   // no step or reduction: the list is not read
++});
++
++test("a step that is not registered: no points and an honest line, in /api/problems too", async () => {
++  S.steps = FULL;
++  const { GET } = await import("../app/api/problems/[id]/route.ts");
++  const api = async (id) => (await GET(new Request(`https://x.invalid/api/problems/${id}`), { params: Promise.resolve({ id }) })).json();
++  const over = await api(`${P}.R2.H1`);
++  assert.deepEqual([over.points, over.registered, over.note], [0, false, OVER_NOTE]);
++  const own = await api(`${P}.R4.H1`);
++  assert.deepEqual([own.points, own.registered, own.note], [7, undefined, undefined]);
++  S.steps = null;   // not known: as before
++  assert.equal((await api(`${P}.R2.H1`)).registered, undefined);
++  assert.equal((await findStep(`${P}.R2.H1`)).listed, undefined);
++  const page = read("app/p/[id]/page.tsx");
++  assert.match(page, /\{!unformal && !noCredit && <span className="badge prize"/);
++  assert.match(page, /\{!unformal && !noCredit && <><dt \{\.\.\.tx\("Points"\)\}/);
++  assert.match(page, /noCredit\.state === "over" \? OVER_NOTE : WAITING_NOTE/);
++});
+diff --git a/tests/test_credit_words.sh b/tests/test_credit_words.sh
+new file mode 100644
+index 0000000..812b467
+--- /dev/null
++++ b/tests/test_credit_words.sh
+@@ -0,0 +1,54 @@
++#!/usr/bin/env bash
++# The merger's ACCEPTED comment (tools/verdict_one.sh) says "credited" only when the credit answered so (issue #132736): it is
++# posted after the merge and after tools/credit.sh, with the words of what that answered. The two pieces of verdict_one.sh
++# are run as they stand, with stubs. Run: bash tests/test_credit_words.sh
++set -uo pipefail
++here=$(cd "$(dirname "$0")/.." && pwd); T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
++FAILS=0; ok() { echo "PASS $1"; }; bad() { echo "FAIL $1"; FAILS=$((FAILS + 1)); }
++V="$here/tools/verdict_one.sh"
++eval "$(sed -n '/^credit_words() {/,/^}/p' "$V")"
++export RELINT="$T/relint.json"; echo '{"ok":true}' > "$RELINT"
++says() {   # <name> <the credit's answer> <expected, a pattern>
++  printf '%s' "$2" > "$T/answer"; local w; w=$(credit_words "$T/answer")
++  [[ $w == $3 ]] && ok "$1" || bad "$1: $w"
++}
++OVER="Merged; not credited: its reduction is beyond the limit of 3 for this target"
++says "credited" '{"ok":true,"points":3}' "Merged and credited"
++says "a fourth reduction" '{"error":"too_many_reductions"}' "$OVER"
++says "a proof under a reduction that is not registered" '{"error":"step_not_registered_yet"}' "Merged; credit pending: its reduction is not registered yet*"
++says "a credit that waits" '{"error":"not_formalized_yet"}' "Merged; credit pending*"
++says "another refusal" '{"error":"unknown_problem"}' "Merged; not credited so far (the credit answered: unknown_problem)"
++says "no answer" '' "Merged; credit pending*"
++says "not JSON" '<html>' "Merged; credit pending*"
++says "a batch item" '{"prepared":true}' "Merged; credit pending*"
++echo '{"ok":true,"overLimit":{"reduction":"x.R4","target":"x"}}' > "$RELINT"
++says "the lint knew it" '{"error":"step_not_registered_yet"}' "$OVER"
++says "the credit's own yes comes first" '{"ok":true}' "Merged and credited"
++echo '{"ok":true}' > "$RELINT"
++[[ $(credit_words "$T/absent") == "Merged; credit pending"* ]] && ok "no file" || bad "no file"
++
++# the messages, then the credit and the comment, as they stand in the script
++msgs=$(sed -n '/^    if \[ "\$MODE" = replace \]; then$/,/^    fi$/p' "$V"); after=$(sed -n '/^        # A merge made with GITHUB_TOKEN triggers no other workflow/,/^      elif \[ "\$GMRC" = 2 \]/p' "$V" | sed '$d')
++[[ $msgs == *CREDIT_WORDS* && $after == *credit_words* ]] || bad "the pieces were not found in verdict_one.sh"
++mkdir -p "$T/w/base/tools"; cd "$T/w" || exit 1
++cat > base/tools/credit.sh <<'EOF'
++echo credit >> order; cat answer; exit "$(cat rc)"
++EOF
++post() {   # <MODE> <KIND> <answer> <credit.sh's exit code>: what is posted, with set -e as in the script
++  rm -f order comment; printf '%s' "$3" > answer; echo "$4" > rc
++  ( set -euo pipefail; MODE=$1 KIND=$2 PID=x POL=proof REASON="" RUN_URL=u NEWLEN=1 OLDLEN=2 PR=7 HEAD_SHA=h MERGE_SHA=m MERGE_NOTE=${NOTE:-1}
++    comment() { echo comment >> order; printf '%s\n' "$1" > comment; return "${COMMENT_RC:-0}"; }
++    eval "$msgs"; eval "$after"; echo end >> order ) > log 2>&1
++}
++for k in "new known" "new open" "new statement" "replace known"; do
++  read -r mode kind <<< "$k"
++  post "$mode" "$kind" '{"ok":true}' 0
++  [[ $(tr '\n' ' ' < order) == "credit comment end " ]] && grep -q "Merged and credited\." comment && ! grep -q CREDIT_WORDS comment && ok "$k: credited, said after the credit" || bad "$k credited: $(cat order comment log)"
++  post "$mode" "$kind" '{"error":"step_not_registered_yet"}' 1
++  [[ $(tr '\n' ' ' < order) == "credit comment end " ]] && grep -q "credit pending" comment && ! grep -qi "and credited\|are credited\|credited to you" comment && ok "$k: not credited, not said" || bad "$k pending: $(cat order comment log)"
++done
++grep -q '"step_not_registered_yet"' log && ok "the credit's answer stays in the log" || bad "log: $(cat log)"
++COMMENT_RC=1 post new known '{"ok":true}' 0; [[ $(tail -n 1 order) == end ]] && ok "a comment that cannot be posted stops nothing" || bad "comment failure: $(cat order log)"
++NOTE=0 post new known '{"ok":true}' 0; [[ ! -e comment ]] && ok "a merge by git posts none, as before" || bad "git: $(cat comment)"
++grep -qE '^[^#]*comment "\$MSG"' "$V" && bad "an ACCEPTED comment is still posted before the merge" || ok "nothing is posted before the merge"
++echo; (( FAILS == 0 )) && echo "ALL PASSED" || echo "$FAILS FAILED"; exit $(( FAILS > 0 ))
+diff --git a/tools/verdict_one.sh b/tools/verdict_one.sh
+index dc47b28..4465019 100755
+--- a/tools/verdict_one.sh
++++ b/tools/verdict_one.sh
+@@ -56,6 +56,20 @@ rm -f gm_ticks 2>/dev/null || :   # (left by a run stopped before its EXIT trap
+ # Comments and labels go through REST: the GraphQL budget of GITHUB_TOKEN (about 1,000 points an hour for the whole
+ # repository) is kept for the merge itself.
+ comment() { gh api "repos/$REPO/issues/$PR/comments" -f body="$1" >/dev/null; }
++# What the ACCEPTED comment says of the credit, from what the credit answered (the last line of $1, tools/credit.sh):
++# "credited" only when it said so (26 Dec, issue #132736: a proof under a reduction that can never be registered was
++# told "Merged and credited"). A merge is not a credit; no answer, or one that is retried, is a credit still to come.
++credit_words() {
++  local out over
++  out=$(tail -n 1 "$1" 2>/dev/null) || out=""
++  over="Merged; not credited: its reduction is beyond the limit of 3 for this target"
++  if jq -e '.ok == true' <<< "$out" >/dev/null 2>&1; then echo "Merged and credited"
++  elif [[ $out == *'"too_many_reductions"'* ]] || jq -e '.overLimit' "${RELINT:-/tmp/relint.json}" >/dev/null 2>&1; then echo "$over"
++  elif [[ $out == *'"step_not_registered_yet"'* ]]; then
++    echo "Merged; credit pending: its reduction is not registered yet (if that reduction is beyond the limit of 3 for its target, this proof cannot be credited)"
++  elif [[ $out == '{"error":'* && $out != *_yet\"* ]]; then echo "Merged; not credited so far (the credit answered: $(jq -r '.error' <<< "$out" 2>/dev/null))"
++  else echo "Merged; credit pending: the site has not confirmed it yet, and it is asked again"; fi
++}
+ # Opt-in on the pull request body (tools/oma.sh with OMA_CLOSE_IF_REJECTED=1 writes the line). Case-insensitive.
+ # A missing prerequisite is not closed: the same pull request is updated once the statement or reduction is on main.
+ # FAULT is never closed (our side; the check is re-run). A rejection comment that was not posted (the comment gate)
+@@ -2276,14 +2290,15 @@ case "$VERDICT" in
+     # Everything Lean accepts is merged and credited at once (no human gate). A proof of an open problem shows
+     # on the site as "proof accepted, statement being verified" until its formal statement is checked against
+     # the original problem (content/open_review.json); a statement merged here is checked the same way.
++    # (CREDIT_WORDS: replaced by credit_words once the credit has answered)
+     if [ "$MODE" = replace ]; then
+-      MSG="**ACCEPTED: shorter proof** of \`$PID\` ($NEWLEN characters against $OLDLEN, comments and spaces not counted). Merged: it replaces the previous proof, and you are credited with the shortest proof of this problem (the first solve stays with whoever proved it first). [Run]($RUN_URL)"
++      MSG="**ACCEPTED: shorter proof** of \`$PID\` ($NEWLEN characters against $OLDLEN, comments and spaces not counted). CREDIT_WORDS. This proof replaces the previous one (the first solve stays with whoever proved it first). [Run]($RUN_URL)"
+     elif [ "$KIND" = "statement" ]; then
+-      MSG="**ACCEPTED: the statement compiles.** Merged now: \`$PID\` becomes provable by everyone, and the formalization is credited to you. Its faithfulness to the source is checked separately; a statement found unfaithful is corrected and its proofs are labelled accordingly. [Run]($RUN_URL)"
++      MSG="**ACCEPTED: the statement compiles.** CREDIT_WORDS. \`$PID\` becomes provable by everyone. Its faithfulness to the source is checked separately; a statement found unfaithful is corrected and its proofs are labelled accordingly. [Run]($RUN_URL)"
+     elif [ "$KIND" = "open" ]; then
+-      MSG="**ACCEPTED by the Lean checker** ($POL of \`$PID\`). Merged and credited now. On the site it shows as *proof accepted, statement being verified* until the formal statement is checked against the original problem (a mistranslated statement is the usual reason an open problem falls easily); then it counts as an open problem solved. [Run]($RUN_URL)"
++      MSG="**ACCEPTED by the Lean checker** ($POL of \`$PID\`). CREDIT_WORDS. On the site it shows as *proof accepted, statement being verified* until the formal statement is checked against the original problem (a mistranslated statement is the usual reason an open problem falls easily); then it counts as an open problem solved. [Run]($RUN_URL)"
+     else
+-      MSG="**ACCEPTED** ($POL of \`$PID\`): ${REASON:-the Lean kernel accepted it and its axioms passed the audit}. Merged and credited. [Run]($RUN_URL)"
++      MSG="**ACCEPTED** ($POL of \`$PID\`): ${REASON:-the Lean kernel accepted it and its axioms passed the audit}. CREDIT_WORDS. [Run]($RUN_URL)"
+     fi
+     if jq -e '.labels | map(.name) | index("needs-human-review")' pr.json >/dev/null; then
+       gh api -X DELETE "repos/$REPO/issues/$PR/labels/needs-human-review" >/dev/null 2>&1 || true
+@@ -2407,7 +2422,8 @@ case "$VERDICT" in
+         LAND_API_LINE="Land-audit: leanfast $FPATH"; [[ ! $LAND_AUDIT_REMOTE =~ ^[0-9a-f]{40}$ ]] || LAND_API_LINE+=" $LAND_AUDIT_REMOTE"
+         LAND_API_MSG=(-f "commit_message=$LAND_API_LINE"); LAND_PR_MSG=(--body "$LAND_API_LINE")
+       fi
+-      if [[ ${OMA_WRITER_SPACING:-} != 1 && ${REMERGE:-0} == 0 ]]; then intake_live; comment "$MSG"; fi
++      # (the ACCEPTED comment waits for the merge and for what the credit answers, below: it says "credited" only then)
++      if [[ ${OMA_WRITER_SPACING:-} != 1 ]]; then MERGE_NOTE=1; [[ ${REMERGE:-0} != 0 ]] || intake_live; fi
+       # Many verdicts merge at once: GitHub refuses a merge when main moved a moment before ("Base branch
+       # was modified"). That is a race, not a rejection: retry once after a random pause. Every attempt makes GitHub
+       # build a merge under the repository's write lock, and a refused merge comes back later anyway (remerge.flag,
+@@ -2537,8 +2553,11 @@ case "$VERDICT" in
+             printf 'done %s %s %s\n' "$PR" "$HEAD_SHA" "$MERGE_SHA" >> "${CREDIT_RETRY_FILE%/*}/credit_attempts.log"
+           fi
+         else
+-          CREDIT_FILES=files.json CREDIT_PR=pr.json MERGE_SHA="${MERGE_SHA:-}" CREDIT_SOURCE_BLOB="${INTAKE_BLOB:-}" bash base/tools/credit.sh "$PR" || true
++          CREDIT_FILES=files.json CREDIT_PR=pr.json MERGE_SHA="${MERGE_SHA:-}" CREDIT_SOURCE_BLOB="${INTAKE_BLOB:-}" bash base/tools/credit.sh "$PR" > credit-result.txt || true
++          cat credit-result.txt
+         fi
++        # (merged and credited or not already: a comment that cannot be posted changes neither)
++        if [[ ${MERGE_NOTE:-0} == 1 ]]; then comment "${MSG/CREDIT_WORDS/$(credit_words credit-result.txt)}" || echo "the ACCEPTED comment could not be posted"; fi
+       elif [ "$GMRC" = 2 ] && grep -q "not shorter" git_merge.log; then
+         printf 'a shorter proof was merged first\n' > reason.txt
+         comment_rejection "Not merged: a proof of \`$PID\` at least as short was merged on main meanwhile (the shortest-proof rule is checked again when merging)." \
