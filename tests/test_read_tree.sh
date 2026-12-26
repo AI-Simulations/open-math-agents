@@ -228,6 +228,7 @@ done
 share commit 0 1 1; grep -q "cannot be made again" "$T/out" || fail "2: another commit: no reason given"; same "2: another commit"
 # The site job's read: every file, from the same archive, or from Git.
 whole "" 0 0 0; whole 429 1 2 5; whole content 0 1 1
+whole invalid 0 1 2; whole cut 0 1 2
 share "" 0 0 0
 
 # 3. batch_scope from the shared files: a proposal's one added file skips; without the parents' folders nothing does.

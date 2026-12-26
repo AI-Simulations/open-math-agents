@@ -113,7 +113,7 @@ def tree(want):
     out.write(raw)
 def files(index_info):
     """GitHub's archive (tar.gz) as a git fast-import stream, nothing written to the disk under a name of the archive."""
-    # For share, write the blobs here and let Git's index assemble the folders once.
+    # For share and whole, write the blobs here and let Git's index assemble the folders once.
     # fast-import's inline path lookup scans the existing siblings for each new file.
     entries = open(index_info, "wb") if index_info else None
     if not entries: out.write(b"commit refs/archive\ncommitter a <a> 0 +0000\ndata 0\n")
@@ -156,15 +156,15 @@ archive_files() { # the files of $sha, whose commit is here, from GitHub's archi
   local want; want=$(folder_of "$sha") && [[ $want =~ ^[0-9a-f]{40}$ ]] || return 1
   local got
   if [[ -n ${1:-} ]]; then
-    # Only share passes an index list, in its disposable full repository.
-    local -x GIT_INDEX_FILE="$PWD/.git/index"
+    # Only share and whole use this, in a disposable directory. Keep both scratch files outside .git.
+    local -x GIT_INDEX_FILE="$PWD/assembly-index"
     # update-index can ignore an invalid name and still exit zero. Account for every path.
     local supplied indexed
-    git update-index -z --index-info < "$1" || return 1
+    git -c core.splitIndex=false update-index -z --index-info < "$1" || return 1
     supplied=$(LC_ALL=C tr -cd '\000' < "$1" | wc -c) || return 1
     indexed=$(git ls-files --cached -z | LC_ALL=C tr -cd '\000' | wc -c) || return 1
     [[ $supplied == "$indexed" ]] || return 1
-    got=$(git write-tree) || return 1
+    got=$(git -c core.splitIndex=false write-tree) || return 1
   else
     got=$(folder_of refs/archive)
   fi
@@ -180,11 +180,11 @@ archive_read() { # one try, in the current, empty repository: the commit, then i
   archive_files "${1:-}" && echo "$sha" > .git/shallow
 }
 
-share_read() { # <dir> [index list]: one try, in a new repository
+share_read() { # <dir>: one try, in a new repository
   local how=archive
   cd / && rm -rf "${1:?}" && git init -q "$1" && cd "$1" || return 1
   [[ $archive == on ]] && (( try % 3 )) || how=Git
-  if [[ $how == archive ]]; then archive_read "${2:-}" || return 1
+  if [[ $how == archive ]]; then archive_read "$PWD/entries" || return 1
   else git_read /dev/null --depth=1 "${GITHUB_SERVER_URL%/}/$GITHUB_REPOSITORY" "$sha" || return 1; rm -f .git/FETCH_HEAD; fi
   git update-ref --no-deref HEAD "$sha" && echo "The files of $sha, from GitHub's $how."
 }
@@ -213,7 +213,7 @@ share() {
   mkdir -p "$out"; out=$(cd "$out" && pwd)
   full=$(mktemp -d) small=$(mktemp -d) list=$(mktemp)
   sign_in
-  patiently share_read "$full" "$list"
+  patiently share_read "$full"
   cd "$full"
   [[ $(git rev-parse HEAD) == "$sha" ]] || die "not the commit under test"
   if [[ ${PARENTS:-} == true ]]; then parents || echo "The commit's parents were not read: every test runs."; fi
