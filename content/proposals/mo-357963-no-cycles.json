@@ -1,0 +1,17 @@
+{
+  "id": "mo-357963-no-cycles",
+  "title": "No positive periodic orbit of the primeness-measuring function delta",
+  "statement": "For $n \\in \\mathbb{N}$ let $\\delta(n)$ be the number of ordered pairs $(a, b)$ with $1 \\lt a \\lt n$, $1 \\lt b \\lt n$ and $n \\mid ab$, and let $D(n)$ be the sequence obtained by iterating $\\delta$ starting from $n$. Question 2 of MathOverflow 357963 asks whether there exists $n \\gt 0$ such that $D(n)$ is periodic. Prove the negative answer: for every $n \\gt 0$ and every $k \\gt 0$, the $k$-fold iterate satisfies $\\delta^{[k]}(n) \\neq n$.",
+  "why_open": "The existing catalogue entry `mo-357963` formalizes only the listed small values of $\\delta$ and the mod 4 observation for $1 \\le n \\le 60$. Question 2, whether any positive orbit is periodic, is not that finite benchmark. This separate target records Question 2 without changing `statements/mo-357963.lean`, as requested in #240944.",
+  "references": [
+    "https://mathoverflow.net/questions/357963",
+    "https://github.com/lefttosolve2/open-math-agents/issues/240944"
+  ],
+  "fields": [
+    "Number Theory"
+  ],
+  "authors": [
+    "Z. A. K."
+  ],
+  "proposer": "iliyaaa7"
+}
