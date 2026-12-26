@@ -212,7 +212,8 @@ class LeanCopy(unittest.TestCase):
 
     def test_only_mains_own_run_of_this_pin(self):
         self.assertFalse(self.check())  # no copy at all
-        for what in ({"name": "lean-" + "b" * 40}, {"branch": "topic"}, {"event": "pull_request"}, {"head": 2},
+        for what in ({"name": "lean-" + "b" * 40}, {"branch": "topic"}, {"event": "pull_request"}, {"event": "workflow_run"},
+                     {"head": 2},
                      {"path": ".github/workflows/test.yml"}, {"expired": True}, {"digest": "none"}):
             with self.subTest(what=what):
                 self.github.rows.clear()

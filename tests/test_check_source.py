@@ -785,7 +785,7 @@ exec {sys.executable} "$@"
                     self.assert_main()
         self.github.strict = True
         # beside any number of other rows, the newest of main's
-        for event in ("push", "schedule", "workflow_dispatch"):
+        for event in ("push", "schedule", "workflow_run", "workflow_dispatch"):
             with self.subTest(event=event):
                 self.github.artifacts.clear()
                 self.github.offer(archive(self.copy_of_main(**{"tools/check.sh": None})), age=9, event="push")
@@ -896,6 +896,8 @@ exec {sys.executable} "$@"
                 self.assertEqual(module.header_imports(text), want)
 
     def test_the_saver_and_the_check_agree(self):
+        trigger = SAVER[True]["workflow_run"]
+        self.assertEqual(trigger, {"workflows": ["pr-ingest"], "branches": ["main"], "types": ["requested"]})
         steps = SAVER["jobs"]["save"]["steps"]
         self.assertEqual(SAVER["jobs"]["save"]["if"],
                          "github.repository == 'lefttosolve2/open-math-agents' && github.ref == 'refs/heads/main'")
@@ -980,6 +982,13 @@ exec {sys.executable} "$@"
         self.reaches_lean({STEP: PROOF})
         self.github.artifacts.clear()
         self.fault({STEP: PROOF}, "is not complete")
+        # A fresh main copy can fill the gap. A fork's identical upload cannot.
+        copy = archive(self.copy_of_main())
+        self.github.offer(copy, event="workflow_run", head=FORK)
+        self.fault({STEP: PROOF}, "is not complete")
+        self.github.offer(copy, event="workflow_run")
+        self.reaches_lean({STEP: PROOF})
+        self.assertNotIn("git/trees/" + git_id(self.repo, "main:reductions"), self.github.calls)
 
     def test_a_check_without_a_verdict(self):
         check, other = WORKFLOW["jobs"]["check"], WORKFLOW["jobs"]["no-verdict"]

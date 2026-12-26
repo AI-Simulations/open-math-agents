@@ -462,7 +462,7 @@ def main_artifact(name, workflow):
     # Not among the last 100 of that name (anyone's pull request can upload some): the workflow's own runs, not each of
     # which uploads one (warm-lean-cache.yml does once a week).
     runs = []
-    for event in EVENTS:
+    for event in artifact_events(workflow):
         if event == "workflow_dispatch" and runs:
             break
         runs += [run for run in api_json(f"actions/workflows/{workflow}/runs?branch=main&event={event}&status=success"
@@ -475,7 +475,10 @@ def main_artifact(name, workflow):
     return None
 
 
-EVENTS = ("push", "schedule", "workflow_dispatch")
+def artifact_events(workflow):
+    # Only the main index saver also runs when the PR ledger starts.
+    extra = ("workflow_run",) if workflow == "check-source.yml" else ()
+    return ("push", "schedule", *extra, "workflow_dispatch")
 
 
 def usable(row, name):
@@ -483,7 +486,7 @@ def usable(row, name):
 
 
 def of_main(run, workflow):
-    return (run["event"] in EVENTS and run["head_branch"] == "main" and run["conclusion"] == "success" and
+    return (run["event"] in artifact_events(workflow) and run["head_branch"] == "main" and run["conclusion"] == "success" and
             run["head_repository"]["id"] == run["repository"]["id"] and
             run["path"].partition("@")[0] == f".github/workflows/{workflow}")
 

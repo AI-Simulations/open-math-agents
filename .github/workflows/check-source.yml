@@ -8,6 +8,12 @@ on:
   push:
     branches: [main]
     paths: ["tools/**", "data/**", ".github/check_source.py", ".github/workflows/check-source.yml"]
+  # The schedule can miss hours. Use the start of the PR ledger's regular main run
+  # as another chance to refresh. Read only main, never that run's data or code.
+  workflow_run:
+    workflows: [pr-ingest]
+    branches: [main]
+    types: [requested]
   schedule:
     # a push made with GITHUB_TOKEN starts no workflow
     - cron: "8,23,38,53 * * * *"
