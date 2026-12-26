@@ -195,6 +195,7 @@ sandboxed() {
   if [ -d "$elan" ]; then args+=(--ro-bind "$elan" "$elan"); fi
   mkdir -p "$FC"
   args+=(--bind "$FC" "$FC" --bind "$rw" "$rw" --setenv OMA_FC "$FC" --chdir "$ROOT")
+  if [[ ${4:-} == --local-proof ]]; then args+=(--ro-bind "$rw/proofs" "$rw/proofs"); fi
   bwrap "${args[@]}" "$@"
 }
 # git_net runs one git command that talks to GitHub, and tries again when GitHub limits the repository's git reads (HTTP
@@ -531,10 +532,35 @@ lint_base() {
   fi
   git rev-parse -q --verify 'refs/oma/lint-main^{commit}' 2>/dev/null || true
 }
+# Only standard proof checks for check and submit create recovery evidence. Keep
+# the captured input private and hand the verdict back to check_math as usual.
+check_local_proof() (
+  local file=$1 verdict=$2 lb=$3 out oid rc=0
+  out="$(mktemp -d "${TMPDIR:-/tmp}/oma-local.XXXXXX")" || die "cannot create private check directory"
+  trap 'rm -rf -- "$out"' EXIT
+  oid=$(python3 -I tools/accepted.py capture "$file" "$out") || die "could not capture proof safely"
+  if sandbox_ok; then
+    OMA_LINT_BASE="$lb" sandboxed "$out" "$CHECK" "$file" "$out/verdict.json" --local-proof || rc=$?
+  else
+    OMA_LINT_BASE="$lb" OMA_FC="$FC" "$CHECK" "$file" "$out/verdict.json" --local-proof || rc=$?
+  fi
+  [[ -f $out/verdict.json && ! -L $out/verdict.json ]] || exit 1
+  cp -- "$out/verdict.json" "$verdict" || exit 1
+  (( rc == 0 )) || exit "$rc"
+  python3 -I tools/accepted.py publish "$file" "$out" "$oid" ||
+    echo "oma: preservation failed for accepted proof $file" >&2
+  if [[ $cmd == submit ]]; then
+    [[ $(git hash-object --no-filters -- "$file") == "$oid" ]] || die "the candidate changed; check it again"
+  fi
+)
 # run_check <file> <verdict.json>: tools/check.sh (or OMA_CHECK), in the sandbox when it can be used.
 run_check() {
   local file=$1 verdict=$2 out rc=0
   local lb; lb=$(lint_base)
+  if [[ $file == proofs/* && -z ${OMA_CHECK:-} && ( $cmd == check || $cmd == submit ) ]]; then
+    check_local_proof "$file" "$verdict" "$lb"
+    return $?
+  fi
   if ! sandbox_ok; then
     OMA_LINT_BASE="$lb" OMA_FC="$FC" $CHECK "$file" "$verdict" || return $?
     return 0

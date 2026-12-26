@@ -30,7 +30,15 @@ lap() {  # the running phase ends, phase $1 starts
   T_DONE+=" $c"; T_PHASE=${1:-}; T_AT=$now
 }
 trap '[ -z "$T0" ] || { lap; T_PHASE=total T_AT=$T0; lap; printf "check times:%s\n" "$T_DONE" >&2; }' EXIT
-if [[ ${3:-} == --batch-lint-result ]]; then
+candidate_source() {
+  if [[ -n $LOCAL_PROOF ]]; then cat "$LOCAL_PROOF"
+  else cat "$ROOT/$FILE" 2>/dev/null || cat "$FILE"; fi
+}
+LOCAL_PROOF=
+if [[ ${3:-} == --local-proof ]]; then
+  LOCAL_PROOF="${OUT%/*}/$FILE"
+  LINT="$(python3 -I "$ROOT/tools/lint.py" "$FILE" "$ROOT/data/catalog.json" --local-proof "$LOCAL_PROOF")"; LINT_OK=$?
+elif [[ ${3:-} == --batch-lint-result ]]; then
   # The batch harness mounts its lint result and the same inputs read-only.
   T_PHASE=lintread
   LINT=$(cat /work/lint.json) || exit 2
@@ -214,7 +222,7 @@ stage_submission() {
     # tools/oma_guard.lean (and, for a value question, tools/oma_audit.lean) goes right after the imports, so it is elaborated before any declaration of the file; the
     # command that runs it stays at the end. The header is read the way Lean reads it (whitespace, comments, then
     # `import <module>`): if this split disagreed with Lean, the file would not compile.
-    { cat "$ROOT/$FILE" 2>/dev/null || cat "$FILE"; } | python3 -I -c '
+    candidate_source | python3 -I -c '
 import re, sys
 src = sys.stdin.buffer.read().decode("utf-8", "surrogateescape")
 # (the `import Lean` of oma_guard.lean is dropped: Lean is imported already, with Mathlib or formal-conjectures)
@@ -271,7 +279,7 @@ sys.stdout.buffer.write(out.encode("utf-8", "surrogateescape"))
 open(sys.argv[2], "w").write("%d %d" % (src[:end].count("\n") + 1, audit.count("\n") + 2))
 ' "$INSERT" "$SUB.lines" || return 1
   else
-    cat "$ROOT/$FILE" 2>/dev/null || cat "$FILE" || return 1
+    candidate_source || return 1
   fi
   if [ -n "$SKIP" ]; then
     printf '\n%s\n#print "%s"\n#oma_axioms _root_.%s skipping%s\n' "$GUARD" "$NONCE" "$THM" "$ROOT_SKIP"
