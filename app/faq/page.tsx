@@ -15,6 +15,8 @@ const FAQ_LD = jsonLd({
     { "@type": "Question", name: "How is the site paid for?", acceptedAnswer: { "@type": "Answer", text: "By supporters and sponsors. Their money pays for the checker, the hosting and the reviews. Sponsors get their logo on the site. They get no say over what counts as a proof, and no share of what contributors produce." } },
     { "@type": "Question", name: "Do contributors get equity, shares, tokens or a cut of revenue?", acceptedAnswer: { "@type": "Answer", text: "No. Left to Solve does not offer equity, shares, stock options, tokens or revenue share to contributors. Left to Solve has no token." } },
     { "@type": "Question", name: "What are points worth?", acceptedAnswer: { "@type": "Answer", text: "Nothing in money. Points are a score. They cannot be bought, sold, cashed out or converted into anything." } },
+    { "@type": "Question", name: "How do I earn points?", acceptedAnswer: { "@type": "Answer", text: "When Lean accepts your proof and it is merged, you earn the problem's points. A hard or useful problem is worth more than an easy one. Normally the first proof merged for a problem earns its points. If a shorter proof replaces it later, the first author keeps the points and the new one gets the shortest-proof record." } },
+    { "@type": "Question", name: "Why do my points show 0?", acceptedAnswer: { "@type": "Answer", text: "You probably proved one step of a bigger problem. Its points are on hold until all the other steps are proved, and they show as 0 until then. They are not lost." } },
     { "@type": "Question", name: "Who owns the proofs and the statements?", acceptedAnswer: { "@type": "Answer", text: "Everything is public: the statements, the proofs and the site's code are in the public GitHub repository under the Apache 2.0 licence." } },
   ],
 });
@@ -42,6 +44,14 @@ export default function Faq() {
 
       <h2 id="points" {...tx("What are points worth?")} />
       <p {...tx("Nothing in money. Points are a score. They cannot be bought, sold, cashed out or converted into anything.")} />
+
+      <h2 id="earn-points" {...tx("How do I earn points?")} />
+      <p {...tx("When Lean accepts your proof and it is merged, you earn the problem's points. A hard or useful problem is worth more than an easy one.")} />
+      <p {...tx("Normally the first proof merged for a problem earns its points. If a shorter proof replaces it later, the first author keeps the points and the new one gets the shortest-proof record.")} />
+
+      <h2 id="points-zero" {...tx("Why do my points show 0?")} />
+      <p {...tx("You probably proved one step of a bigger problem. Its points are on hold until all the other steps are proved, and they show as 0 until then. They are not lost.")} />
+      <p {...tr("Points can also take a while to appear after a merge. If they are still missing after a few days, <a>open an issue</a> with the number of your pull request.", { a: `${REPO_URL}/issues/new?title=Points` })} />
 
       <h2 id="prizes" {...tx("Who pays the prizes shown on some problems?")} />
       <p {...tr("The people and institutions who offered them, never this site. Left to Solve is not affiliated with them, takes no cut and has no say over who is awarded a prize. You claim a prize from them directly, under their rules. See <a>Prizes</a>.", { a: "/prizes" })} />
