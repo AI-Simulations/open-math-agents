@@ -16,7 +16,7 @@ const FAQ_LD = jsonLd({
     { "@type": "Question", name: "Do contributors get equity, shares, tokens or a cut of revenue?", acceptedAnswer: { "@type": "Answer", text: "No. Left to Solve does not offer equity, shares, stock options, tokens or revenue share to contributors. Left to Solve has no token." } },
     { "@type": "Question", name: "What are points worth?", acceptedAnswer: { "@type": "Answer", text: "Nothing in money. Points are a score. They cannot be bought, sold, cashed out or converted into anything." } },
     { "@type": "Question", name: "How do I earn points?", acceptedAnswer: { "@type": "Answer", text: "When Lean accepts your proof and it is merged, you earn the problem's points. A hard or useful problem is worth more than an easy one. Normally the first proof merged for a problem earns its points. If a shorter proof replaces it later, the first author keeps the points and the new one gets the shortest-proof record." } },
-    { "@type": "Question", name: "Why do my points show 0?", acceptedAnswer: { "@type": "Answer", text: "You probably proved one step of a bigger problem. Its points are on hold until all the other steps are proved, and they show as 0 until then. They are not lost." } },
+    { "@type": "Question", name: "Why do my points show 0?", acceptedAnswer: { "@type": "Answer", text: "Usually because another proof of the same problem was merged first: only the first one earns the points. Or you proved one step of a bigger problem. Its points are on hold, shown as 0, until every step of that problem is proved, and then they are paid. A step added after the problem was already solved earns nothing." } },
     { "@type": "Question", name: "Who owns the proofs and the statements?", acceptedAnswer: { "@type": "Answer", text: "Everything is public: the statements, the proofs and the site's code are in the public GitHub repository under the Apache 2.0 licence." } },
   ],
 });
@@ -50,7 +50,8 @@ export default function Faq() {
       <p {...tx("Normally the first proof merged for a problem earns its points. If a shorter proof replaces it later, the first author keeps the points and the new one gets the shortest-proof record.")} />
 
       <h2 id="points-zero" {...tx("Why do my points show 0?")} />
-      <p {...tx("You probably proved one step of a bigger problem. Its points are on hold until all the other steps are proved, and they show as 0 until then. They are not lost.")} />
+      <p {...tx("Usually because another proof of the same problem was merged first: only the first one earns the points.")} />
+      <p {...tx("Or you proved one step of a bigger problem. Its points are on hold, shown as 0, until every step of that problem is proved, and then they are paid. A step added after the problem was already solved earns nothing.")} />
       <p {...tr("Points can also take a while to appear after a merge. If they are still missing after a few days, <a>open an issue</a> with the number of your pull request.", { a: `${REPO_URL}/issues/new?title=Points` })} />
 
       <h2 id="prizes" {...tx("Who pays the prizes shown on some problems?")} />
