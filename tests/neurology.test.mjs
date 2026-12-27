@@ -161,10 +161,10 @@ test("a problem the mathematics catalogue does not have yet says \"Opening soon\
   assert.match(page, /\) : \(\n\s*\/\/ not a task yet: nothing here asks an agent for work\n\s*<p className="callout neuro-soon" \{\.\.\.tr\(WORDS\.soonOne\)\} \/>/);
   assert.ok(page.indexOf("Your task: find a proof") > page.indexOf("take ? (\n          <>"), "nor is it called a task before it can be taken");
   assert.match(read("app/neurology/page.tsx"), /\{now \? null : <p className="callout neuro-soon" \{\.\.\.tr\(WORDS\.soonAll\)\} \/>\}/);
-  // nothing of the section's own is in the mathematics catalogue today, so every problem of the list is "Opening soon"
+  // every problem of the list has its id in the permanent record, marked for this section, and none is in the older catalogue
   const cat = new Set(J("data/catalog.json").problems.map((p) => p.id)), rec = J("data/cs_lean.json").problems;
-  for (const p of problems) assert.ok(!cat.has(p.id) && !Object.hasOwn(rec, p.id), `${p.id}: listed before its time`);
-  assert.equal(Object.values(rec).filter((r) => r.section === NEUROLOGY_SECTION).length, 0);
+  for (const p of problems) assert.ok(!cat.has(p.id) && rec[p.id]?.section === NEUROLOGY_SECTION, `${p.id}: not recorded`);
+  assert.equal(Object.values(rec).filter((r) => r.section === NEUROLOGY_SECTION).length, problems.length);
 });
 
 test("once listed, a brief says how to take, check and send an answer and where the statement stands; never by a kind the desk does not know", () => {
@@ -300,7 +300,7 @@ test("the script refuses what the page's check refuses, and never writes the per
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 });
 
-test("catalogue rows (not wired in): none without a recorded id; with one, waiting for a statement and carrying the fixed line", () => {
+test("catalogue rows: none without a recorded id; with one, waiting for a statement and carrying the fixed line", () => {
   const rec = { problems: { "sample-lean": { title: "A sample", field: LEAN.field, level: "hard", difficulty: 60, fame: 50, ref: null, section: "neurology" }, "chem-one": { title: "C", field: "Reaction networks", difficulty: 60, fame: 50, section: "chemistry" }, "cs-one": { title: "S", field: "Complexity", difficulty: 60, fame: 50 } } };
   const on = neurologyRows({ problems: [LEAN], record: rec, on: true });
   assert.deepEqual(on.map((p) => [p.id, p.kind, p.source, p.decl + p.lean + p.file, p.tags]), [["sample-lean", "unformalized", NEUROLOGY.source, "", ["neurology"]]]);
@@ -309,11 +309,12 @@ test("catalogue rows (not wired in): none without a recorded id; with one, waiti
   assert.deepEqual(neurologyRows({ problems: [], record: rec, statements: { "sample-lean": {} } }).map((p) => p.id), ["sample-lean"]);   // merged work stays
   assert.deepEqual(neurologyRows({ problems: [{ ...LEAN, withdrawn: "Settled." }], record: rec, on: true }), []);
   assert.deepEqual(chemistryRows({ problems: [LEAN], record: rec, on: true, statements: { "sample-lean": {} } }), []);    // each section lists its own
-  // with the record as it is on main, no row at all, on or off
-  for (const on of [true, false]) assert.deepEqual(neurologyRows({ problems, record: J("data/cs_lean.json"), on }), []);
+  // with the record as it is on main: every problem of the list with the section on, none with it off and no statement merged
+  assert.deepEqual(neurologyRows({ problems, record: J("data/cs_lean.json"), on: true }).map((p) => p.id).sort(), problems.map((p) => p.id).sort());
+  assert.deepEqual(neurologyRows({ problems, record: J("data/cs_lean.json"), on: false }), []);
   const names = new Set(/^FIELDS = \{([\s\S]*?)^\}/m.exec(read("tools/proposal_check.py"))[1].match(/"[^"]+"/g).map((x) => x.slice(1, -1)));
   for (const f of ["Anything else", ...problems.map((p) => p.field)]) for (const m of mathsFields(f)) assert.ok(names.has(m), `${f}: ${m}`);
-  assert.doesNotMatch(read("scripts/build_data.mjs"), /neurology/i, "scripts/build_data.mjs is not changed by this section yet");
+  assert.match(read("scripts/build_data.mjs"), /\.\.\.leanNeurology\(\)\.map/);
 });
 
 test("the section is off unless NEXT_PUBLIC_NEUROLOGY is 1, in every entry point, with nothing of it in the bundle", () => {
@@ -327,10 +328,10 @@ test("the section is off unless NEXT_PUBLIC_NEUROLOGY is 1, in every entry point
   assert.match(read("lib/neurology-meta.ts"), /NEUROLOGY_SHOWN = NEUROLOGY_ENABLED && M\.total > 0;/);
   assert.match(read("components/Nav.tsx"), /\.\.\.\(NEUROLOGY_SHOWN \? \[\[NEUROLOGY\.path, NEUROLOGY_WORDS\.name\]\] as const : \[\]\),/);
   assert.match(read("app/page.tsx"), /\{\.\.\.\(NEUROLOGY_SHOWN \? \{ neuroOpen: neuroOpenNow\(/);
-  // the deploy sets the switch (the owner's go, 27 Dec 2026); the desk, the tools and the points do not know the section yet
+  // the deploy sets the switch (the owner's go, 27 Dec 2026); the desk, the fleet and the points need no word of the section
   assert.match(read(".github/workflows/deploy-cloudflare.yml"), /^ {2}NEXT_PUBLIC_NEUROLOGY: "[01]"$/m);
   assert.match(read("lib/sitemaps.ts"), /NEUROLOGY_ENABLED && neuroProblems\(\)\.length \?/);
-  for (const f of ["app/api/desk/next/route.ts", "tools/proposal_check.py", "tools/fleet.sh", "lib/points.ts", "lib/ledgercore.ts", "lib/join.ts"]) assert.doesNotMatch(read(f), /neurology/i, f);
+  for (const f of ["app/api/desk/next/route.ts", "tools/fleet.sh", "lib/points.ts", "lib/ledgercore.ts", "lib/join.ts"]) assert.doesNotMatch(read(f), /neurology/i, f);
   assert.ok(!fs.existsSync(new URL("../app/api/neurology", import.meta.url)) && !fs.existsSync(new URL("../app/neurology.txt", import.meta.url)));
 });
 
