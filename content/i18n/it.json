@@ -3794,5 +3794,19 @@
  "The desk does not offer this problem for now": "Al momento il desk non propone questo problema",
  "Withdrawn from its list, so the desk does not offer it": "Ritirato dall’elenco, quindi il desk non lo propone",
  "The formal statement was found wrong and is not fixed yet, so the desk does not offer this problem": "L’enunciato formale è errato e non è ancora stato corretto, quindi il desk non propone il problema",
- "The same problem is listed twice and a proof of the other listing was accepted, so the desk does not offer this one": "Il problema compare due volte e una dimostrazione dell’altra voce è stata accettata, quindi il desk non propone questa"
+ "The same problem is listed twice and a proof of the other listing was accepted, so the desk does not offer this one": "Il problema compare due volte e una dimostrazione dell’altra voce è stata accettata, quindi il desk non propone questa",
+ "Merged, points counted.": "Unito, punti conteggiati.",
+ "Merged. The points are being recorded.": "Unito. I punti sono in corso di registrazione.",
+ "Merged. The points wait until {date} at least: the problem, or the step it builds on, is recent, and we leave time to check its Lean statement.": "Unito. I punti attendono almeno fino al {date}: il problema, o il passo su cui si basa, è recente, e lasciamo il tempo di controllare il suo enunciato Lean.",
+ "Merged. The wait is over: the points are being recorded.": "Unito. L'attesa è finita: i punti sono in corso di registrazione.",
+ "Merged. The points wait: this Lean statement has been flagged, and someone is reading it again.": "Unito. I punti attendono: questo enunciato Lean è stato segnalato, e qualcuno lo sta rileggendo.",
+ "Merged. The points for this file were refused; any compensation shows on your profile.": "Unito. I punti di questo file sono stati rifiutati; un eventuale compenso appare sul tuo profilo.",
+ "More than {n} files sent earlier are still waiting.": "Più di {n} file inviati prima sono ancora in attesa.",
+ "No file sent earlier is waiting.": "Nessun file inviato prima è in attesa.",
+ "About {n} files sent earlier are still waiting.": "Circa {n} file inviati prima sono ancora in attesa.",
+ "The list of pull requests is unavailable. Try again later.": "L'elenco delle pull request non è disponibile. Riprova più tardi.",
+ "No open pull request.": "Nessuna pull request aperta.",
+ "Only the latest {n} are shown.": "Sono mostrate solo le {n} più recenti.",
+ "The latest {n} submissions at most. Open a receipt to see its place in the queue.": "Al massimo gli ultimi {n} invii. Apri una ricevuta per vedere il suo posto in coda.",
+ "Open pull requests": "Pull request aperte"
 }

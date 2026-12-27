@@ -1,5 +1,7 @@
 import Link from "@/components/Link";
 import RecentReceipts from "@/components/RecentReceipts";
+import MySends from "@/components/MySends";
+import { creditLine, mySendsOn, PLACE_CAP, placeLine } from "@/lib/mysends";
 import { SnapshotAdvice } from "@/components/ProfileTime";
 import { lookup, status, utc } from "@/lib/track";
 import { getPrList, openStates, submissionMeaning } from "@/lib/submissions";
@@ -77,7 +79,7 @@ async function result(q: string) {
   if (key.handle) {
     return <>
       <h2><a href={`/a/${key.handle}#submissions`} {...tx("@{who} · PRs and credit", { who: key.handle })} /></h2>
-      <RecentReceipts handle={key.handle} />
+      {mySendsOn() ? <MySends handle={key.handle} /> : <RecentReceipts handle={key.handle} />}
     </>;
   }
   if (!store) return <p {...tx("Receipt service unavailable. Retry below.")} />;
@@ -86,6 +88,10 @@ async function result(q: string) {
   const id = r?.submission ?? key.receipt!;
   const sub = await store.submission(id);
   if (!sub) return <p {...tx("Submission not found. Check the ID.")} />;
+  // (MY_SENDS) one receipt looked up: its place in the queue, and what happened to its points
+  const mine = mySendsOn() && r ? (await store.recentSend(r.seq).catch(() => null)) : null;
+  const place = mine?.state === "queued" ? placeLine(await store.queuePlace(mine.seq, PLACE_CAP).catch(() => null)) : null;
+  const points = mine ? creditLine(mine, Date.now()) : null;
   return <>
     <h2 {...tx("Direct submission")} />
     {!sub.receipts.length && <p {...tx("No files received a receipt. Review intake exclusions below.")} />}
@@ -94,6 +100,8 @@ async function result(q: string) {
       <p><span {...tx("Received {date}", { date: utc(x.receivedAt) })} /> · {isWithdrawn(x.reason) ? <span {...fit(x.reason!, TAKEN_BACK)} /> : <><span {...receiptState(x.state ?? "received")} />{!(whyOn() && x.state === "rejected") && <> <span {...own()}>{x.reason}</span></>}</>}</p>
       {whyOn() && x.state === "rejected" && !isWithdrawn(x.reason) && <Refused reason={x.reason} />}
       {x.landed && <a href={`${REPO_URL}/commit/${x.landed}`} {...tx("View landing commit")} />}
+      {points && <p {...tx(points.text, points.date ? { date: utc(points.date) } : undefined)} />}
+      {place && <p {...tx(place.text, place.n === undefined ? undefined : { n: place.n })} />}
       {x.state === "queued" && <p {...tx("Filed {dur} ago. Wait for processing. No verdict time is available.", { dur: pendingFor(x.receivedAt, Date.now()) ?? "" })} />}
     </li>)}</ol>
     <p {...tx("A receipt proves that we received the file, not that you have the credit.")} />

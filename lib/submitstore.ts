@@ -1469,6 +1469,27 @@ export class D1SubmitStore implements SubmitStore, QueueStore, MainIndexStore {
     ).bind(handle).all<{ seq: number; path: string; state: string | null }>();
     return rows.results;
   }
+  /** The same latest submissions, with what the queue records of each file (components/MySends.tsx, MY_SENDS): one key read per receipt. */
+  async recentSends(handle: string) {
+    await this.init();
+    const rows = await this.db.prepare(
+      `SELECT r.seq, r.path, r.received_at AS at, q.state, q.reason, q.credit, q.credit_due AS due FROM
+       (SELECT id FROM sub_submissions WHERE handle = ? COLLATE NOCASE ORDER BY received_at DESC LIMIT 20) s
+       JOIN sub_receipts r ON r.submission = s.id LEFT JOIN sub_queue q ON q.seq = r.seq
+       ORDER BY r.seq DESC LIMIT 40`,
+    ).bind(handle).all<{ seq: number; path: string; at: string; state: string | null; reason: string | null; credit: string | null; due: string | null }>();
+    return rows.results;
+  }
+  async recentSend(seq: number) {
+    await this.init();
+    return this.db.prepare("SELECT seq, state, credit, credit_due AS due FROM sub_queue WHERE seq = ?").bind(seq).first<{ seq: number; state: string; credit: string | null; due: string | null }>();
+  }
+  /** How many files sent before this one still wait, counted up to `cap` + 1 in sub_queue_state alone. */
+  async queuePlace(seq: number, cap: number): Promise<number> {
+    await this.init();
+    const r = await this.db.prepare("SELECT COUNT(*) AS n FROM (SELECT 1 FROM sub_queue INDEXED BY sub_queue_state WHERE state = 'queued' AND seq < ? LIMIT ?)").bind(seq, cap + 1).first<{ n: number }>();
+    return Number(r?.n ?? 0);
+  }
 
   async submission(id: string, now = new Date()) {
     await this.init();

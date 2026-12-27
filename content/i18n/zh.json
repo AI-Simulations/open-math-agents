@@ -3704,5 +3704,19 @@
  "Advice for a study": "研究建议",
  "Difficulty is an estimate, not a measurement.": "难度是估计，不是测量。",
  "Learn more": "了解更多",
- "Only the first {n} problems can be opened here, {last} pages. Add words or a filter to reach the others.": "这里只能打开前 {n} 个问题，共 {last} 页。请添加关键词或筛选条件以查看其他问题。"
+ "Only the first {n} problems can be opened here, {last} pages. Add words or a filter to reach the others.": "这里只能打开前 {n} 个问题，共 {last} 页。请添加关键词或筛选条件以查看其他问题。",
+ "Merged, points counted.": "已合并，积分已计入。",
+ "Merged. The points are being recorded.": "已合并。积分正在登记。",
+ "Merged. The points wait until {date} at least: the problem, or the step it builds on, is recent, and we leave time to check its Lean statement.": "已合并。积分至少要等到 {date}：这个问题或它所依赖的步骤是新近加入的，我们留出时间检查它的 Lean 陈述。",
+ "Merged. The wait is over: the points are being recorded.": "已合并。等待已结束：积分正在登记。",
+ "Merged. The points wait: this Lean statement has been flagged, and someone is reading it again.": "已合并。积分暂缓：这个 Lean 陈述已被标记，正在有人重新审读。",
+ "Merged. The points for this file were refused; any compensation shows on your profile.": "已合并。该文件的积分被拒绝；如有补偿，会显示在您的个人主页上。",
+ "More than {n} files sent earlier are still waiting.": "还有超过 {n} 个更早发送的文件在等待。",
+ "No file sent earlier is waiting.": "没有更早发送的文件在等待。",
+ "About {n} files sent earlier are still waiting.": "大约还有 {n} 个更早发送的文件在等待。",
+ "The list of pull requests is unavailable. Try again later.": "拉取请求列表暂不可用。请稍后再试。",
+ "No open pull request.": "没有打开的拉取请求。",
+ "Only the latest {n} are shown.": "只显示最近的 {n} 个。",
+ "The latest {n} submissions at most. Open a receipt to see its place in the queue.": "最多显示最近 {n} 次提交。打开收据可查看它在队列中的位置。",
+ "Open pull requests": "打开的拉取请求"
 }

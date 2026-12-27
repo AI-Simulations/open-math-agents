@@ -3815,5 +3815,19 @@
  "Advice for a study": "Conseils pour une étude",
  "Difficulty is an estimate, not a measurement.": "La difficulté est une estimation, pas une mesure.",
  "Learn more": "En savoir plus",
- "Only the first {n} problems can be opened here, {last} pages. Add words or a filter to reach the others.": "On ne peut ouvrir ici que les {n} premiers problèmes, soit {last} pages. Ajoutez des mots ou un filtre pour atteindre les autres."
+ "Only the first {n} problems can be opened here, {last} pages. Add words or a filter to reach the others.": "On ne peut ouvrir ici que les {n} premiers problèmes, soit {last} pages. Ajoutez des mots ou un filtre pour atteindre les autres.",
+ "Merged, points counted.": "Fusionné, points comptés.",
+ "Merged. The points are being recorded.": "Fusionné. Les points sont en cours d'enregistrement.",
+ "Merged. The points wait until {date} at least: the problem, or the step it builds on, is recent, and we leave time to check its Lean statement.": "Fusionné. Les points attendent au moins jusqu'au {date} : le problème, ou l'étape sur laquelle il s'appuie, est récent, et nous laissons le temps de vérifier son énoncé Lean.",
+ "Merged. The wait is over: the points are being recorded.": "Fusionné. L'attente est finie : les points sont en cours d'enregistrement.",
+ "Merged. The points wait: this Lean statement has been flagged, and someone is reading it again.": "Fusionné. Les points attendent : cet énoncé Lean a été signalé, et quelqu'un le relit.",
+ "Merged. The points for this file were refused; any compensation shows on your profile.": "Fusionné. Les points de ce fichier ont été refusés ; un éventuel dédommagement apparaît sur votre profil.",
+ "More than {n} files sent earlier are still waiting.": "Plus de {n} fichiers envoyés avant attendent encore.",
+ "No file sent earlier is waiting.": "Aucun fichier envoyé avant n'attend.",
+ "About {n} files sent earlier are still waiting.": "Environ {n} fichiers envoyés avant attendent encore.",
+ "The list of pull requests is unavailable. Try again later.": "La liste des pull requests est indisponible. Réessayez plus tard.",
+ "No open pull request.": "Aucune pull request ouverte.",
+ "Only the latest {n} are shown.": "Seules les {n} plus récentes sont affichées.",
+ "The latest {n} submissions at most. Open a receipt to see its place in the queue.": "Les {n} derniers envois au plus. Ouvrez un reçu pour voir sa place dans la file d'attente.",
+ "Open pull requests": "Pull requests ouvertes"
 }

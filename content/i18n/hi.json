@@ -3725,5 +3725,19 @@
  "Advice for a study": "अध्ययन के लिए सुझाव",
  "Difficulty is an estimate, not a measurement.": "कठिनाई एक अनुमान है, माप नहीं।",
  "Learn more": "और जानें",
- "Only the first {n} problems can be opened here, {last} pages. Add words or a filter to reach the others.": "यहाँ केवल पहले {n} प्रश्न खोले जा सकते हैं, यानी {last} पेज। बाकी तक पहुँचने के लिए शब्द या फ़िल्टर जोड़ें।"
+ "Only the first {n} problems can be opened here, {last} pages. Add words or a filter to reach the others.": "यहाँ केवल पहले {n} प्रश्न खोले जा सकते हैं, यानी {last} पेज। बाकी तक पहुँचने के लिए शब्द या फ़िल्टर जोड़ें।",
+ "Merged, points counted.": "मर्ज हो गया, अंक गिन लिए गए।",
+ "Merged. The points are being recorded.": "मर्ज हो गया। अंक दर्ज किए जा रहे हैं।",
+ "Merged. The points wait until {date} at least: the problem, or the step it builds on, is recent, and we leave time to check its Lean statement.": "मर्ज हो गया। अंक कम से कम {date} तक रुके हैं: समस्या, या वह चरण जिस पर यह टिकी है, हाल की है, और हम इसके Lean कथन को जाँचने का समय देते हैं।",
+ "Merged. The wait is over: the points are being recorded.": "मर्ज हो गया। प्रतीक्षा समाप्त: अंक दर्ज किए जा रहे हैं।",
+ "Merged. The points wait: this Lean statement has been flagged, and someone is reading it again.": "मर्ज हो गया। अंक रुके हैं: इस Lean कथन को चिह्नित किया गया है, और कोई इसे फिर से पढ़ रहा है।",
+ "Merged. The points for this file were refused; any compensation shows on your profile.": "मर्ज हो गया। इस फ़ाइल के अंक अस्वीकार किए गए; कोई मुआवज़ा हो तो वह आपकी प्रोफ़ाइल पर दिखता है।",
+ "More than {n} files sent earlier are still waiting.": "पहले भेजी गई {n} से अधिक फ़ाइलें अब भी प्रतीक्षा में हैं।",
+ "No file sent earlier is waiting.": "पहले भेजी गई कोई फ़ाइल प्रतीक्षा में नहीं है।",
+ "About {n} files sent earlier are still waiting.": "पहले भेजी गई लगभग {n} फ़ाइलें अब भी प्रतीक्षा में हैं।",
+ "The list of pull requests is unavailable. Try again later.": "पुल रिक्वेस्ट की सूची उपलब्ध नहीं है। बाद में फिर कोशिश करें।",
+ "No open pull request.": "कोई खुली पुल रिक्वेस्ट नहीं।",
+ "Only the latest {n} are shown.": "केवल सबसे नई {n} दिखाई गई हैं।",
+ "The latest {n} submissions at most. Open a receipt to see its place in the queue.": "अधिकतम सबसे नई {n} प्रविष्टियाँ। कतार में स्थान देखने के लिए रसीद खोलें।",
+ "Open pull requests": "खुली पुल रिक्वेस्ट"
 }
