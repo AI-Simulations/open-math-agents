@@ -121,6 +121,7 @@ class H(BaseHTTPRequestHandler):
         log("requests.log", {"method": "POST", "path": u.path, "action": b.get("action"), "claim": b.get("claim"), "oidc": b.get("oidc"), "n": b.get("n"),
                                  "results": len(b["results"]) if isinstance(b.get("results"), list) else None, "t": time.time(), "noLocal": b.get("noLocal"), "needsLocalOnly": b.get("needsLocalOnly"),
                                  **({"newPaths": b["newPaths"]} if "newPaths" in b else {}),
+                                 **{k: b[k] for k in ("prereqWait", "prereqWaitChain") if k in b},
                                  **({"main": b["main"]} if "main" in b else {}), **({"dead": b["dead"]} if "dead" in b else {}),
                                  **({"limit": b.get("limit"), "after": b.get("after")} if b.get("action") == "mirror_pending" else {})})
         # (MOCK_SITE_LANE_TOKEN: the accept lane's bearer token, as lib/acceptlane.ts: a body without oidc and with an

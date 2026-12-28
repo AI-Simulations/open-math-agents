@@ -2234,5 +2234,26 @@ run || fail "known verdicts: $(tail -5 "$fx/err")"
 ! grep -qE 'proofs/(q1\.R1\.H1|old)\.lean \(receipt 19[12]\): (accepted|rejected)' "$fx/err" || fail "known verdicts: checked: $(grep -E 'receipt 19[12]' "$fx/err")"
 [[ $(reported 193) == rejected* ]] && grep -q 'proofs/s2.lean (receipt 193): rejected' "$fx/err" || fail "known verdicts, shorter: checked as before: $(reported 193)"
 
+# gate_summary: one line a claim says how many of its files go back or are refused before any check, for each reason (the
+# reasons without paths and numbers), those with no line of their own included
+setup
+printf '%s\n' "194/sg reductions/q2.R1.H1.R1.lean alice r-q2" "195/sg proofs/q2.R1.H1.R1.H1.lean alice p-q2" "196/sg proofs/q2.R1.H1.R1.H2.lean alice p-q3" \
+  "197 statements/s2.lean bob s2" "198 statements/gs1.lean carol gs1" | claim
+run || fail "gate summary: $(tail -5 "$fx/err")"
+[[ $(reported 195) == "defer its reductions/q2.R1.H1.R1.lean waits" ]] || fail "gate summary: the dependent: $(reported 195)"
+[[ $(grep -c ': before the checks: ' "$fx/err") == 1 ]] || fail "gate summary: not one line a claim: $(grep ': before the checks: ' "$fx/err")"
+grep -qE ' claim c[0-9]+: before the checks: 5 files, 1 go on, 3 go back, 1 refused, 0 other: 2 defer: its reductions/FILE waits \| ' "$fx/err" &&
+  grep -F ': before the checks: ' "$fx/err" | grep -F ' 1 defer: its prerequisite reductions/FILE is not on main yet: tried again once it is' | grep -qF ' 1 rejected: already on main' ||
+  fail "gate summary: $(grep ': before the checks: ' "$fx/err")"
+
+# prereqWait and prereqWaitChain in the claim's request: the second only with the first, each only at 1
+for w in "0 1 null null" "1 0 true null" "1 1 true true" "2 1 null null"; do
+  read -r a b x y <<< "$w"
+  setup; echo "199 statements/pw1.lean alice pw1" | claim
+  SITE_PREREQ_WAIT_HOLD=$a SITE_PREREQ_WAIT_CHAIN=$b run || fail "prerequisite wait flags $a $b: $(tail -5 "$fx/err")"
+  [[ $(jq -rs 'map(select(.action == "claim"))[-1] | "\(.prereqWait) \(.prereqWaitChain)"' "$MOCK_SITE/requests.log") == "$x $y" ]] ||
+    fail "prerequisite wait flags $a $b: $(grep '"claim"' "$MOCK_SITE/requests.log" | tail -1 | cut -c1-300)"
+done
+
 echo
 if (( FAILS == 0 )); then echo "site batch: all checks passed"; else echo "site batch: $FAILS FAILED"; exit 1; fi

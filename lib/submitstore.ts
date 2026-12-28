@@ -782,6 +782,8 @@ export const ORDER_HOLD_SECONDS = 3600, ORDER_HOLD_SCAN = 5000, ORDER_HOLD_WEEK_
  * files never wait for it. A file first claimed more than a week ago (less ORDER_HOLD_WEEK_MARGIN) is never held: the
  * job's week rule rejects it as before. The job's own check decides as before once it is claimed; the keep clocks are
  * untouched.
+ * With the job's second flag prereqWaitChain (SITE_PREREQ_WAIT_CHAIN, off by default) a submission's own dependents of
+ * such a wait ("its reductions/<x>.lean waits", DEPENDENT_WAIT_RE) wait with it instead of freeing it: whole chains.
  */
 export const PREREQ_WAIT_PREFIX = "its prerequisite reductions/", PREREQ_WAIT_SECONDS = 1800, PREREQ_WAIT_SCAN = 2000,
   PREREQ_WAIT_INDEX_MAX_MS = 2 * 3600 * 1000;
@@ -1511,7 +1513,7 @@ export class D1SubmitStore implements SubmitStore, QueueStore, MainIndexStore {
   }
 
   // --- the queue (phase 2) -------------------------------------------------------------------------------------------
-  async claim(n: number, maxBytes: number, claim: string, leaseSeconds: number, now: Date, receivedBefore: string, opts: { main?: string; noLocal?: boolean; needsLocalOnly?: boolean; acceptedHolds?: boolean; laneSkip?: "live" | "shadow"; strictN?: boolean; newPaths?: boolean; openPrs?: ReadonlySet<number>; fileWait?: boolean; prereqWait?: boolean; onReplay?: () => void; onUnserved?: (files: number) => void; large?: { file: number; bytes: number } } = {}): Promise<QueueFile[]> {
+  async claim(n: number, maxBytes: number, claim: string, leaseSeconds: number, now: Date, receivedBefore: string, opts: { main?: string; noLocal?: boolean; needsLocalOnly?: boolean; acceptedHolds?: boolean; laneSkip?: "live" | "shadow"; strictN?: boolean; newPaths?: boolean; openPrs?: ReadonlySet<number>; fileWait?: boolean; prereqWait?: boolean; prereqWaitChain?: boolean; onReplay?: () => void; onUnserved?: (files: number) => void; large?: { file: number; bytes: number } } = {}): Promise<QueueFile[]> {
     await this.init();
     const nowIso = now.toISOString(), until = new Date(now.getTime() + leaseSeconds * 1000).toISOString();
     // (with every claim that has held each file, this one included: tools/site_batch.sh "landed earlier")
@@ -1556,7 +1558,7 @@ export class D1SubmitStore implements SubmitStore, QueueStore, MainIndexStore {
     // (prerequisite waits whose reduction the index still does not show: kept waiting, not claimed to be deferred again;
     // the job's opt-in, prereqWait; fail open: a failed hold leaves the claim as it was)
     if (opts.prereqWait) {
-      const pw = await this.holdPrereqWait(now, !!opts.fileWait).catch((e: unknown) => {
+      const pw = await this.holdPrereqWait(now, !!opts.fileWait, !!opts.prereqWaitChain).catch((e: unknown) => {
         try { console.error(`claim ${claim}: prerequisite-wait hold failed (claim goes on without it): ${String(e instanceof Error ? e.message : e).slice(0, 300)}`); } catch { /* */ }
         return null;
       });
@@ -2022,8 +2024,10 @@ export class D1SubmitStore implements SubmitStore, QueueStore, MainIndexStore {
    * time moved on, so a claim does not take them only to defer them again. Read through sub_queue_waiting_reason (a range
    * of reasons); nothing at all unless the index is published and synced within PREREQ_WAIT_INDEX_MAX_MS. Written only
    * while still queued, due and with the same reason (a concurrent claim or report wins). Returns held and due counts.
+   * chain (prereqWaitChain): a claimable sibling deferred only behind such a wait of its own submission ("its <path>
+   * waits", directly or through other such siblings) frees nothing; false: any such sibling frees it, as before.
    */
-  async holdPrereqWait(now: Date, fileWait = false): Promise<{ held: number; due: number; skipped?: string }> {
+  async holdPrereqWait(now: Date, fileWait = false, chain = false): Promise<{ held: number; due: number; skipped?: string }> {
     await this.init();
     const nowIso = now.toISOString(), until = new Date(now.getTime() + PREREQ_WAIT_SECONDS * 1000).toISOString();
     const ix = await this.db.prepare("SELECT commit_sha, synced_at FROM main_sync WHERE k = 1").first<{ commit_sha: string; synced_at: string }>();
@@ -2047,10 +2051,11 @@ export class D1SubmitStore implements SubmitStore, QueueStore, MainIndexStore {
     // their submissions' other files a claim could take now (queued and due, or a lapsed claim): one read per chunk of
     // submissions, each file once; a sibling that is itself a young prerequisite wait is told apart below
     const subs = [...new Set(due.results.map((x) => String(x.submission)))];
-    const sib = new Map<string, { seq: number; reason: string; young: boolean }[]>();
+    const sib = new Map<string, { seq: number; reason: string; young: boolean; path: string }[]>();
     for (let i = 0; i < subs.length; i += HOLD_CHUNK) {
       const r = await this.db.prepare(
-        `SELECT qs.seq AS seq, qs.submission AS submission, qs.reason AS reason, CASE WHEN qs.state != 'queued' OR ${old("qs")} THEN 0 ELSE 1 END AS young${fileWait ? `,
+        `SELECT qs.seq AS seq, qs.submission AS submission, qs.reason AS reason, CASE WHEN qs.state != 'queued' OR ${old("qs")} THEN 0 ELSE 1 END AS young${chain ? `,
+           (SELECT r.path FROM sub_receipts r WHERE r.seq = qs.seq) AS path` : ""}${fileWait ? `,
            (SELECT 1 FROM sub_receipts r WHERE r.seq = qs.seq AND substr(r.path, 1, 7) = 'proofs/'
               AND EXISTS (SELECT 1 FROM sub_receipts r2 JOIN sub_queue q2 ON q2.seq = r2.seq
                 WHERE r2.path = r.path AND r2.seq < r.seq AND q2.submission != qs.submission AND q2.state IN ('queued', 'claimed'))
@@ -2058,13 +2063,13 @@ export class D1SubmitStore implements SubmitStore, QueueStore, MainIndexStore {
                 WHERE qx.state IN ('queued', 'claimed') AND substr(rx.path, 1, 7) != 'proofs/')) AS waits` : ""}
          FROM sub_queue qs INDEXED BY sub_queue_submission WHERE qs.submission IN (SELECT value FROM json_each(?1))
            AND ((qs.state = 'queued' AND (qs.retry_at IS NULL OR qs.retry_at <= ?4)) OR (qs.state = 'claimed' AND qs.claim_until < ?4))`,
-      ).bind(JSON.stringify(subs.slice(i, i + HOLD_CHUNK)), week, latest, nowIso).all<{ seq: number; submission: string; reason: string | null; young: number; waits?: number | null }>();
+      ).bind(JSON.stringify(subs.slice(i, i + HOLD_CHUNK)), week, latest, nowIso).all<{ seq: number; submission: string; reason: string | null; young: number; path?: string | null; waits?: number | null }>();
       for (const x of r.results) {
         // (fileWait, as holdBlocked: a proof that waits on its own behind an earlier receipt of its path is claimed by
         // nobody now, so it is no claimable sibling, review r1)
         if (fileWait && Number(x.waits ?? 0) > 0) continue;
         const k = String(x.submission), l = sib.get(k) ?? [];
-        l.push({ seq: Number(x.seq), reason: String(x.reason ?? ""), young: Number(x.young) > 0 });
+        l.push({ seq: Number(x.seq), reason: String(x.reason ?? ""), young: Number(x.young) > 0, path: String(x.path ?? "") });
         sib.set(k, l);
       }
     }
@@ -2075,7 +2080,7 @@ export class D1SubmitStore implements SubmitStore, QueueStore, MainIndexStore {
     };
     const paths = new Set<string>();
     for (const x of due.results) paths.add(pathOf(String(x.reason)));
-    for (const l of sib.values()) for (const x of l) { const p = pathOf(x.reason); if (p) paths.add(p); }
+    for (const l of sib.values()) for (const x of l) { const p = pathOf(x.reason) || (chain ? DEPENDENT_WAIT_RE.exec(x.reason)?.[1] ?? "" : ""); if (p) paths.add(p); }
     paths.delete("");
     const onMainNow = new Set<string>(), all = [...paths];
     for (let i = 0; i < all.length; i += HOLD_CHUNK) {
@@ -2084,6 +2089,22 @@ export class D1SubmitStore implements SubmitStore, QueueStore, MainIndexStore {
       for (const x of r.results) onMainNow.add(String(x.path));
     }
     const waiting = (reason: string, young: boolean) => { const p = pathOf(reason); return young && p !== "" && !onMainNow.has(p); };
+    // (chain, as holdBlocked: a young dependent "its <path> waits" of a wait held here, or of another such dependent, waits
+    // with it, while the index does not show that path either; dropped from its submission's files, so it frees nothing.
+    // Its own retry time is left: the submission is claimed whole, so the wait's keeps it back)
+    if (chain) for (const [k, l] of sib) {
+      const wait = new Set(l.filter((y) => y.path && waiting(y.reason, y.young)).map((y) => y.path));
+      let left = l, moved = wait.size > 0;
+      while (moved) {
+        moved = false;
+        left = left.filter((y) => {
+          const p = y.young && y.path ? DEPENDENT_WAIT_RE.exec(y.reason)?.[1] : undefined;
+          if (!p || !wait.has(p) || onMainNow.has(p)) return true;
+          wait.add(y.path); moved = true; return false;
+        });
+      }
+      sib.set(k, left);
+    }
     // held: a wait whose reduction the index does not show, in a submission none of whose other claimable files is
     // anything but such a wait (so its other files never wait for it)
     const rows: [number, string][] = [];

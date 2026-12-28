@@ -2101,14 +2101,17 @@ DEAD=$(dead_batches); jq -e 'type == "array"' <<< "$DEAD" > /dev/null 2>&1 || DE
 [[ $DEAD == '[]' ]] || log "the claim names $(jq 'length' <<< "$DEAD") open batches that cannot land (no head, or unrelated to main): they hold no receipt at the site"
 # (prereqWait, SITE_PREREQ_WAIT_HOLD=1: the site keeps files deferred for a reduction not on main out of this claim while
 # its index still does not show that reduction, lib/submitstore.ts holdPrereqWait; unset or anything else: as before)
+# (prereqWaitChain, SITE_PREREQ_WAIT_CHAIN=1, only with it: a file of the same submission deferred only behind such a file
+# (defer_dependents: "its <path> waits") no longer brings the submission into the claim; unset: as before)
 PW=0; [[ ${SITE_PREREQ_WAIT_HOLD:-0} == 1 ]] && PW=1
+PWC=0; [[ $PW == 1 && ${SITE_PREREQ_WAIT_CHAIN:-0} == 1 ]] && PWC=1
 # (fileWait, SITE_CLAIM_FILE_WAIT=1: a proof behind an earlier receipt of its path from another submission waits at the site
 # on its own, its submission's other files come in this claim; unset: whole submissions only, as before)
 FW=0; [[ ${SITE_CLAIM_FILE_WAIT:-0} == 1 ]] && FW=1
-ans=$(QA_MARK="$BC/claim.retried" queue_api "$(jq -nc --arg c "$CLAIM" --argjson n "$claim_n" --arg m "$MAIN_AT" --argjson nl "$NOLOCAL" --argjson lo "$LOCAL_ONLY" --argjson dead "$DEAD" --argjson fw "$FW" --argjson pw "$PW" \
+ans=$(QA_MARK="$BC/claim.retried" queue_api "$(jq -nc --arg c "$CLAIM" --argjson n "$claim_n" --arg m "$MAIN_AT" --argjson nl "$NOLOCAL" --argjson lo "$LOCAL_ONLY" --argjson dead "$DEAD" --argjson fw "$FW" --argjson pw "$PW" --argjson pwc "$PWC" \
   '{action: "claim", claim: $c, n: $n} + (if ($m | test("^[0-9a-f]{40}$")) then {main: $m} else {} end) + (if $nl == 1 then {noLocal: true} else {} end)
    + (if $lo == 1 then {needsLocalOnly: true} else {} end) + (if ($dead | length) > 0 then {dead: $dead} else {} end) + (if $fw == 1 then {fileWait: true} else {} end)
-   + (if $pw == 1 then {prereqWait: true} else {} end)')") || die "cannot claim from the site's queue"
+   + (if $pw == 1 then {prereqWait: true} else {} end) + (if $pwc == 1 then {prereqWaitChain: true} else {} end)')") || die "cannot claim from the site's queue"
 SPLIT_AT=$(date +%s)
 LEASE_S=${SITE_LEASE_SECONDS:-}; [[ $LEASE_S =~ ^[0-9]{1,6}$ ]] || LEASE_S=$(jq -r '.leaseSeconds // empty | numbers | floor' <<< "$ans" 2> /dev/null)
 [[ $LEASE_S =~ ^[0-9]{1,6}$ ]] && (( 10#$LEASE_S >= 60 )) && LEASE_S=$(( 10#$LEASE_S )) || LEASE_S=3600
@@ -2827,7 +2830,29 @@ else
   done
 fi
 defer_dependents
-[[ $SPLIT != work && $SPLIT != land ]] || split_restore
+# gate_summary: one line a claim, how many of its files go back (deferred) or are refused before any check, and how many
+# for each reason: most such files have no line of their own above. Reasons without what differs from file to file (paths,
+# numbers), the most frequent first, 12 at most. A log line only: it changes nothing, and its failure is no failure
+gate_summary() {
+  local i v r go=0 back=0 ref=0 other=0 rows="" why=""
+  for (( i = 0; i < N; i++ )); do
+    v=${VERDICT[$i]}
+    if [[ -z $v && -n ${WAIT[$i]:-} ]]; then v=defer; fi
+    case $v in
+      "") go=$(( go + 1 )); continue ;;
+      defer) back=$(( back + 1 )) ;;
+      rejected) ref=$(( ref + 1 )) ;;
+      *) other=$(( other + 1 )) ;;
+    esac
+    r=${REASON[$i]:-no reason}; rows+="$v: ${r//$'\n'/ }"$'\n'
+  done
+  if [[ -n $rows ]]; then
+    why=$(tr -c '[:print:]\n' ' ' <<< "${rows%$'\n'}" | sed -E 's#(statements|reductions|proofs)/[^ ]+#\1/FILE#g; s/[0-9]+/N/g; s/^(.{110}).+$/\1.../' | sort | uniq -c | sort -k1,1nr |
+      awk '{ n = $1; $1 = ""; if (NR <= 12) o = o (NR > 1 ? " | " : "") n $0; else { k++; m += n } } END { if (k) o = o " | " m " for " k " other reasons"; print o }') || why=""
+  fi
+  log "claim $CLAIM: before the checks: $N files, $go go on, $back go back, $ref refused, $other other${why:+: $why}"
+}
+if [[ $SPLIT == work || $SPLIT == land ]]; then split_restore; else gate_summary; fi
 
 # --- checks, one phase per kind (as tools/batch_pr.sh) ---------------------------------------------------------------
 with_files() {  # a tree of commit $1 plus the files whose indexes follow

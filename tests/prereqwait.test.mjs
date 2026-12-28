@@ -173,3 +173,77 @@ test("with fileWait, a proof sibling that waits behind an earlier receipt of its
   assert.deepEqual(await s.holdPrereqWait(T, true), { held: 1, due: 1 });
   assert.equal(retry(db, a), iso(PREREQ_WAIT_SECONDS * 1000));
 });
+
+// The chain (prereqWaitChain, the job's SITE_PREREQ_WAIT_CHAIN): a submission's own dependents of a held wait ("its
+// <path> waits", tools/site_batch.sh defer_dependents) wait with it instead of freeing it.
+const DEP = (p) => `its ${p} waits`;
+const R2 = "reductions/x.R1.H1.R1.lean", R3 = "reductions/x.R1.H1.R1.H1.R1.lean";
+const chainOf = (db, sub) => [   // (a proof first: the closure does not depend on the order)
+  file(db, sub, "proofs/x.R1.H1.R1.H1.R1.H2.lean", { reason: DEP(R3), retry: iso(-60000) }),
+  file(db, sub, R2, { reason: WAIT(R), retry: iso(-60000) }),
+  file(db, sub, R3, { reason: DEP(R2), retry: iso(-60000) }),
+];
+
+test("chain: a wait whose other files only wait behind it is held, whole chains; without the flag, as before", { skip }, async () => {
+  const { db, s } = await fresh();
+  const [p, r2, r3] = chainOf(db, "s1");
+  index(db, []);
+  assert.deepEqual(await s.holdPrereqWait(T), { held: 0, due: 1 }, "off: its dependents free it");
+  assert.equal(retry(db, r2), iso(-60000));
+  assert.deepEqual(await s.holdPrereqWait(T, false, true), { held: 1, due: 1 });
+  assert.equal(retry(db, r2), iso(PREREQ_WAIT_SECONDS * 1000));
+  for (const n of [p, r3]) assert.equal(retry(db, n), iso(-60000), "the dependents' own times are left");
+  // released once the index shows the reduction
+  index(db, [R]);
+  assert.deepEqual(await s.holdPrereqWait(new Date(T.getTime() + (PREREQ_WAIT_SECONDS + 60) * 1000), false, true), { held: 0, due: 1 });
+});
+
+test("chain: anything else claimable in the submission still frees it", { skip }, async () => {
+  const cases = {
+    "a file with no wait": (db) => file(db, "s1", "proofs/y.lean"),
+    "a dependent of a path no file of the submission waits at": (db) => file(db, "s1", "proofs/z.R1.H1.lean", { reason: DEP("reductions/z.R1.lean"), retry: iso(-60000) }),
+    "two dependents of each other only": (db) => {
+      file(db, "s1", "reductions/z.R1.lean", { reason: DEP("reductions/z.R2.lean"), retry: iso(-60000) });
+      file(db, "s1", "reductions/z.R2.lean", { reason: DEP("reductions/z.R1.lean"), retry: iso(-60000) });
+    },
+    "a dependent under a lapsed claim": (db) => {
+      const n = file(db, "s1", "proofs/x.R1.H1.R1.H3.lean", { state: "claimed", reason: DEP(R2) });
+      db.prepare("UPDATE sub_queue SET claim = 'c1', claim_until = ? WHERE seq = ?").run(iso(-600000), n);
+    },
+    "a dependent first claimed over a week ago": (db) => {
+      const n = file(db, "s1", "proofs/x.R1.H1.R1.H3.lean", { reason: DEP(R2), retry: iso(-60000) });
+      db.prepare("INSERT INTO sub_claim_files (claim, seq) VALUES (?, ?)").run("c" + iso(-8 * 86400000).replace(/[-:T]/g, "").slice(0, 14) + "x", n);
+    },
+    "a dependent whose own reduction the index shows": (db) => index(db, [R2]),
+  };
+  for (const [name, add] of Object.entries(cases)) {
+    const { db, s } = await fresh();
+    const [, r2] = chainOf(db, "s1");
+    index(db, []);
+    add(db);
+    assert.deepEqual(await s.holdPrereqWait(T, false, true), { held: 0, due: 1 }, name);
+    assert.equal(retry(db, r2), iso(-60000), name);
+  }
+});
+
+test("chain: the wait itself first claimed over a week ago is never held", { skip }, async () => {
+  const { db, s } = await fresh();
+  const [, r2] = chainOf(db, "s1");
+  db.prepare("INSERT INTO sub_claim_files (claim, seq) VALUES (?, ?)").run("c" + iso(-8 * 86400000).replace(/[-:T]/g, "").slice(0, 14) + "x", r2);
+  index(db, []);
+  assert.deepEqual(await s.holdPrereqWait(T, false, true), { held: 0, due: 0 });
+  assert.equal(retry(db, r2), iso(-60000));
+});
+
+test("chain, claim: a held chain is not handed out, another submission is; the flag without prereqWait does nothing", { skip }, async () => {
+  for (const [opts, held] of [[{}, false], [{ prereqWait: true }, false], [{ prereqWaitChain: true }, false], [{ prereqWait: true, prereqWaitChain: true }, true],
+    [{ prereqWait: true, prereqWaitChain: true, fileWait: true }, true]]) {
+    const { db, s } = await fresh();
+    seq = 0;
+    const chain = chainOf(db, "s1"), b = file(db, "s2", "proofs/y.lean");
+    for (const n of [...chain, b]) db.prepare("INSERT OR IGNORE INTO sub_blobs (sha256, git_blob, size, content) VALUES (?, ?, 1, 'x')").run(String(n).padStart(64, "0"), "b".repeat(40));
+    index(db, []);
+    const got = await s.claim(10, 1 << 20, "c20261225200000a1", 600, T, iso(), opts);
+    assert.deepEqual(got.map((f) => Number(f.seq)).sort(), held ? [b] : [...chain, b], JSON.stringify(opts));
+  }
+});

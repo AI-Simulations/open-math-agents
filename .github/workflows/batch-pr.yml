@@ -1234,6 +1234,8 @@ jobs:
           SITE_CLAIM_TAIL_LANE: ${{ inputs.lane || '' }}
           # files deferred for a reduction not on main stay out of claims until the site's index shows it (tools/site_batch.sh)
           SITE_PREREQ_WAIT_HOLD: ${{ vars.SITE_PREREQ_WAIT_HOLD || '0' }}
+          # 1 (off by default, only with SITE_PREREQ_WAIT_HOLD): their submission's own dependents ("its <reduction> waits") wait with them
+          SITE_PREREQ_WAIT_CHAIN: ${{ vars.SITE_PREREQ_WAIT_CHAIN || '0' }}
           # the already_on_main purge (tools/site_batch.sh --main-sync, shard 0's sweep): rounds per run and its time bound
           # (variables; defaults 60 and 1200 to clear the identical-blob backlog; 5 and 180 were the old defaults)
           SITE_PURGE_ROUNDS: ${{ vars.SITE_PURGE_ROUNDS || '60' }}
@@ -2027,6 +2029,7 @@ jobs:
           SITE_CLAIM_FILE_WAIT: ${{ vars.SITE_CLAIM_FILE_WAIT || '0' }}   # (as the batch job's)
           SITE_RACE_RETRY: ${{ vars.SITE_RACE_RETRY || '0' }}   # (as the batch job's)
           SITE_PREREQ_WAIT_HOLD: ${{ vars.SITE_PREREQ_WAIT_HOLD || '0' }}   # (as the batch job's)
+          SITE_PREREQ_WAIT_CHAIN: ${{ vars.SITE_PREREQ_WAIT_CHAIN || '0' }}   # (as the batch job's)
           # the decision store, for the credit this job sends itself (a claim with no work for the checking server, or
           # one whose receipts all landed earlier, is credited here): a landing that carries the sole publisher's
           # Published-by line is the publisher's only by the store's word (tools/batch_lib.sh publisher_landing), and
