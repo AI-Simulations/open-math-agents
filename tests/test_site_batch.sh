@@ -2242,7 +2242,7 @@ printf '%s\n' "194/sg reductions/q2.R1.H1.R1.lean alice r-q2" "195/sg proofs/q2.
 run || fail "gate summary: $(tail -5 "$fx/err")"
 [[ $(reported 195) == "defer its reductions/q2.R1.H1.R1.lean waits" ]] || fail "gate summary: the dependent: $(reported 195)"
 [[ $(grep -c ': before the checks: ' "$fx/err") == 1 ]] || fail "gate summary: not one line a claim: $(grep ': before the checks: ' "$fx/err")"
-grep -qE ' claim c[0-9]+: before the checks: 5 files, 1 go on, 3 go back, 1 refused, 0 other: 2 defer: its reductions/FILE waits \| ' "$fx/err" &&
+grep -qE ' claim c[0-9]+: before the checks: 5 files, 1 go on, 3 go back, 1 turned down, 0 other: 2 defer: its reductions/FILE waits \| ' "$fx/err" &&
   grep -F ': before the checks: ' "$fx/err" | grep -F ' 1 defer: its prerequisite reductions/FILE is not on main yet: tried again once it is' | grep -qF ' 1 rejected: already on main' ||
   fail "gate summary: $(grep ': before the checks: ' "$fx/err")"
 

@@ -2850,7 +2850,7 @@ gate_summary() {
     why=$(tr -c '[:print:]\n' ' ' <<< "${rows%$'\n'}" | sed -E 's#(statements|reductions|proofs)/[^ ]+#\1/FILE#g; s/[0-9]+/N/g; s/^(.{110}).+$/\1.../' | sort | uniq -c | sort -k1,1nr |
       awk '{ n = $1; $1 = ""; if (NR <= 12) o = o (NR > 1 ? " | " : "") n $0; else { k++; m += n } } END { if (k) o = o " | " m " for " k " other reasons"; print o }') || why=""
   fi
-  log "claim $CLAIM: before the checks: $N files, $go go on, $back go back, $ref refused, $other other${why:+: $why}"
+  log "claim $CLAIM: before the checks: $N files, $go go on, $back go back, $ref turned down, $other other${why:+: $why}"
 }
 if [[ $SPLIT == work || $SPLIT == land ]]; then split_restore; else gate_summary; fi
 
