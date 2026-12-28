@@ -168,7 +168,8 @@ lane_blobs() {
 _lane_co() {  # $1 seconds, $2 the commit: a checkout stopped by force leaves its lock, which would refuse every later one
   local rc=0
   timeout -k 5 "$1" git -C "$WS" checkout -q -f --detach "$2" || rc=$?
-  (( rc != 137 )) || ( cd "$(git -C "$WS" rev-parse --absolute-git-dir)" && rm -f -- index.lock HEAD.lock )
+  # (137, or 124: the Rust coreutils of Ubuntu 26.04 answer that for a KILL too. The command is over either way)
+  (( rc != 137 && rc != 124 )) || ( cd "$(git -C "$WS" rev-parse --absolute-git-dir)" && rm -f -- index.lock HEAD.lock )
   return "$rc"
 }
 _lane_checkout_within() {  # $1 seconds in all, $2 the commit, $3 the files (lane_blobs' rows)
