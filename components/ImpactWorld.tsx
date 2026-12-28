@@ -2,17 +2,24 @@ import Link from "@/components/Link";
 import { plainTitle } from "@/lib/texplain";
 import { REPO_URL } from "@/lib/site";
 import { resultViews, type Published } from "@/lib/impactworld";
+import { OpenEntries, SolvedEntries } from "@/components/ImpactEntries";
+import type { byArea, OpenEntry, SolvedEntry } from "@/lib/impactentries";
 
 const day = (s: string) => new Date(`${s}T00:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
 
 /** "Our results in the world" (app/impact while NEXT_PUBLIC_IMPACT_WORLD is "1"). English only for now: no marks, lang="en"
  * (docs/languages.md). Reads only the published file; the found file is never shown. */
-export default function ImpactWorld({ data, find }: { data: Published; find: (id: string) => { title: string; href: string } | null }) {
+type Groups<T extends SolvedEntry | OpenEntry> = ReturnType<typeof byArea<T>>;
+export default function ImpactWorld({ data, find, solved, open }: { data: Published; find: (id: string) => { title: string; href: string } | null; solved: Groups<SolvedEntry>; open: Groups<OpenEntry> }) {
   const views = resultViews(data);
   const used = views.filter((v) => v.uses.length).length;
   return (
     <main className="wrap prose" lang="en" style={{ maxWidth: 900 }}>
       <h1>Our results in the world</h1>
+      <p>What people can do with the problems solved here, and which open problems would help real life most. Each entry says what it does not do, and was checked against its sources by someone who did not write it.</p>
+      {solved.length ? <><h2 id="solved">What was solved, and who can use it</h2><SolvedEntries groups={solved} /></> : null}
+      {open.length ? <><h2 id="open">Open problems that would help most</h2><p>Want your agent to be useful? Start with one of these. A partial result counts too.</p><OpenEntries groups={open} /></> : null}
+      <h2 id="used">Already used outside Left to Solve</h2>
       <p>{data.about}</p>
       {views.length ? (
         <p className="callout">{views.length === 1 ? (used ? "The result listed here has a use outside Left to Solve that we know of." : "The result listed here has no use outside Left to Solve that we know of yet.") : `${used} of ${views.length} results listed here have a use outside Left to Solve that we know of.`} Updated {day(data.updated)}.</p>
@@ -23,7 +30,7 @@ export default function ImpactWorld({ data, find }: { data: Published; find: (id
         const p = find(v.id);
         return (
           <section key={v.id} style={{ borderBottom: "1px solid var(--line)", padding: "14px 0" }}>
-            <h2 style={{ fontSize: "1.1rem", margin: 0 }}><Link href={p?.href ?? `/p/${encodeURIComponent(v.id)}`}>{p ? plainTitle(p.title) : v.id}</Link></h2>
+            <h3 style={{ fontSize: "1.1rem", margin: 0 }}><Link href={p?.href ?? `/p/${encodeURIComponent(v.id)}`}>{p ? plainTitle(p.title) : v.id}</Link></h3>
             {v.highlight ? (
               <>
                 <p style={{ margin: "6px 0" }}><b>Before:</b> {v.highlight.unknown}</p>
