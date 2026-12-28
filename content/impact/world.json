@@ -138,6 +138,10 @@
    "strength": "background",
    "sources": [
     {
+     "url": "https://lefttosolve.com/biology/p/minimizer-density-lower-bound-dna",
+     "quote": "Certified enclosure [439/1024, 439/1024] of the quantity, re-run in the sandbox"
+    },
+    {
      "url": "https://arxiv.org/pdf/2611.32159",
      "quote": "are a foundational local k-mer sampling primitive in sequence alignment, sketching, and de novo assembly."
     },
@@ -875,10 +879,10 @@
    "href": "/cs/p/online-makespan-many-machines",
    "title": "Sharing out jobs without knowing what comes next",
    "area": "Computing",
-   "question": "Jobs come one by one; each must go at once to one of many identical machines. How close to the best finishing time can a fixed rule (no coin flips) always stay? Proved: within about 1.9201 times for many machines.",
+   "question": "Jobs come one by one; each must go at once to one of many identical machines. How close to the best finishing time can a fixed rule (no coin flips) always stay? Proved: a limit approaching about 1.9201 times as the number of machines grows.",
    "why": "Sharing tasks between computers is this kind of problem, often without knowing what comes next. The exact number says how much is lost, at worst, by not knowing the future.",
    "limit": "It is a worst case over all possible lists of jobs. It does not make a particular data centre faster, and it assumes identical machines and jobs that are never moved.",
-   "progress": "A proof that some number of machines forces every fixed rule above 17/9 (about 1.8889) times the best, or a rule that does better than the present bound for many machines, 1.920094. A December 2026 preprint, not refereed, claims lower bounds approaching 17/9 as the number of machines grows.",
+   "progress": "A proof that some number of machines forces every fixed rule above 17/9 (about 1.8889) times the best, or a rule that does better than the present bound, which approaches 1.920094 as the number of machines grows. A December 2026 preprint, not refereed, claims lower bounds approaching 17/9 as the number of machines grows.",
    "difficulty": "hard",
    "strength": "background",
    "sources": [
@@ -1121,6 +1125,10 @@
     {
      "url": "https://arxiv.org/pdf/2608.25194",
      "quote": "RNA inverse folding asks whether one can choose an RNA sequence whose unique optimal secondary structure is a prescribed target."
+    },
+    {
+     "url": "https://lefttosolve.com/api/chemistry",
+     "quote": "A design exists and is found in linear time when every helix has at least ceil(log_3.56(D) + 6.2) base pairs, D being the largest loop degree."
     }
    ],
    "read": "2026-12-28"
@@ -1131,7 +1139,7 @@
    "href": "/cs/p/costas-32",
    "title": "A sonar and radar pattern of size 32: does a Costas array exist?",
    "area": "Communication",
-   "question": "A Costas array is an n by n grid with one dot in each row and column, where the step from one dot to another (so many squares across, so many up or down) is never the same for two pairs of dots. They are known for every size up to 31. Is there one of size 32?",
+   "question": "A Costas array is an n by n grid with one dot in each row and column, where the step from the left dot of a pair to the right dot (so many squares across, so many up or down) is never the same for two pairs. They are known for every size up to 31. Is there one of size 32?",
    "why": "These patterns choose the frequencies of sonar and radar pulses so that the position and speed of a target can be read from the echo. Size 32 is the smallest size for which none is known.",
    "limit": "Sonar and radar do not wait for size 32: many other sizes are known. Only an explicit array counts here; a proof that none exists is not accepted.",
    "progress": "An explicit array of size 32 that the site's program checks. A full computer listing of all arrays exists for sizes up to 30; size 30 was reported in December 2026. Trying every array of size 32 is out of reach.",
