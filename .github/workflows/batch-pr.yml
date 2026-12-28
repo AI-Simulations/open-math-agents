@@ -1066,12 +1066,6 @@ jobs:
               echo "next try in ${pause}s"; sleep "$pause"
             done
             (( ok )) || { echo "::error title=batch-pr::main could not be cloned"; exit 1; }
-            # (the loop's: past 20 minutes of set-up, the loop is shorter by what is over, its waits above counted once: it
-            # ends in time for its last checks (70 minutes) and reports within the job's 300)
-            if [[ $LOOP_JOB == 1 ]]; then
-              over=$(( $(date +%s) - js - 1200 - ${LOOP_START_DELAY:-0} ))
-              (( over <= 0 )) || echo "LOOP_START_DELAY=$(( ${LOOP_START_DELAY:-0} + over ))" >> "$GITHUB_ENV"
-            fi
           fi
       # (main's clone for the next jobs: the loop's shard 0 on main, and a site lane's run (18 Dec: the loop's run pending
       # behind another from 20:42Z, nothing saved, every lane cloning for 25-40 min), when today's key was not restored;
@@ -1435,7 +1429,20 @@ jobs:
             for (( k = 6; k < ${{ strategy.job-total }}; k++ )); do SITE_RECHECK_ARTIFACTS+=" oma-recheck-outbox-$k"; done
             # (BATCH_CHECKOUT_SECONDS, repository variable: how long a batch's work tree may wait for main's files, seconds in
             # all, 900; 0: no limit, as before: tools/lane_rest.sh lane_checkout)
-            # (200 minutes less both checkout and loop staggers, rounding the deduction up)
+            # (a loop of more than 6 jobs: the open batches' map reads over REST with the one allowance all jobs share, so the
+            # calls an hour of six jobs (BATCH_MAP_REST_HOUR each) are shared among them all; 6 or fewer: as before)
+            jobs=${{ strategy.job-total }}
+            if (( jobs > 6 )); then
+              [[ $BATCH_MAP_REST_HOUR =~ ^[0-9]{1,6}$ ]] && (( 10#$BATCH_MAP_REST_HOUR <= 5000 )) || BATCH_MAP_REST_HOUR=90   # (as tools/batch_lib.sh reads it)
+              export BATCH_MAP_REST_HOUR=$(( 10#$BATCH_MAP_REST_HOUR * 6 / jobs ))
+            fi
+            # The whole set-up comes off the loop, whichever step took the time (a clone, formal-conjectures or the work tree asked
+            # for again; the staggers are part of it), counted once, here, from the job's start, as the site lanes' above: the loop
+            # ends 200 minutes after the job began, its last checks (SITE_DEADLINE_AFTER_LOOP, 70 minutes) at 270, and 30 are
+            # left of the job's 300 for its reports. Past 200 minutes of set-up: no loop, the run's next one starts
+            js=$(cat "$RUNNER_TEMP/job-start" 2>/dev/null) && [[ $js =~ ^[0-9]+$ ]] && js=$(( $(date +%s) - js )) || js=0
+            (( js <= ${LOOP_START_DELAY:-0} )) || LOOP_START_DELAY=$js
+            # (200 minutes less both checkout and loop staggers, and the rest of the set-up, rounding the deduction up)
             BATCH_LOOP_MINUTES=$(( 200 - (${LOOP_START_DELAY:-0} + 59) / 60 )) BATCH_SHARDS=${{ strategy.job-total }} BATCH_SHARD=${{ matrix.shard }} BATCH_CHECKOUT_SECONDS="${{ vars.BATCH_CHECKOUT_SECONDS || '900' }}" SITE_CLAIMS_PER_PASS="$SHARD_SITE_CLAIMS" SITE_BATCH_MAX="$SHARD_SITE_MAX" SITE_DEADLINE_AFTER_LOOP="${SHARD_SITE_AFTER:-4200}" \
               bash tools/batch_pr.sh --loop 2>&1 | tee batch-report.txt   # shard 0 also sweeps
           fi

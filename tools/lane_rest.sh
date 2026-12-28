@@ -168,7 +168,7 @@ lane_blobs() {
 _lane_co() {  # $1 seconds, $2 the commit: a checkout stopped by force leaves its lock, which would refuse every later one
   local rc=0
   timeout -k 5 "$1" git -C "$WS" checkout -q -f --detach "$2" || rc=$?
-  (( rc != 137 )) || rm -f -- "$(git -C "$WS" rev-parse --absolute-git-dir)/index.lock"
+  (( rc != 137 )) || ( cd "$(git -C "$WS" rev-parse --absolute-git-dir)" && rm -f -- index.lock HEAD.lock )
   return "$rc"
 }
 _lane_checkout_within() {  # $1 seconds in all, $2 the commit, $3 the files (lane_blobs' rows)
@@ -193,7 +193,25 @@ _lane_checkout_within() {  # $1 seconds in all, $2 the commit, $3 the files (lan
   left=$(( end - $(date +%s) )); (( left <= cap )) || left=$cap; (( left >= 30 )) || left=30
   _lane_co "$left" "$to"
 }
-lane_checkout() {
+# _lane_strays: the files under statements/ and reductions/ that git does not hold there, gone. A checkout that was cut, or
+# failed, leaves the files it had written, and the next checkout leaves them in place: the checks read prerequisites from
+# the disk (tools/batch_check.sh), and so would check, and land, a proof on a reduction that is not on main. As co_clear in
+# tools/site_batch.sh, but by what is on the disk, whoever left it. 1: one could not be taken away, or not looked for
+_lane_strays() {
+  local n
+  n=$(set -o pipefail; git -C "$WS" ls-files -z --others -- statements reductions | tr -cd '\0' | wc -c) || return 1
+  (( n )) || return 0
+  echo "$(date -u +%H:%M:%S) $n files left in the work tree by a checkout that did not end: taken away" >&2
+  git -C "$WS" ls-files -z --others -- statements reductions | ( cd "$WS" && xargs -0 -r rm -f -- )
+  n=$(set -o pipefail; git -C "$WS" ls-files -z --others -- statements reductions | tr -cd '\0' | wc -c) && (( n == 0 ))
+}
+lane_checkout() {   # (after one that failed too: a claim of the site's queue may be the next in this work tree)
+  local rc=0
+  _lane_checkout_to "$@" || rc=$?
+  _lane_strays || { echo "$(date -u +%H:%M:%S) the work tree holds files that are not in its commit: nothing is checked on it" >&2; rc=1; }
+  return "$rc"
+}
+_lane_checkout_to() {
   local to=$1 main=$2 dirs at; shift 2
   at=$main; [[ $main != "${LANE_START:-}" ]] || at=${LANE_MAIN:-$main}   # (the commit that GitHub has)
   _lane_wants() {
@@ -212,7 +230,7 @@ lane_checkout() {
     fi
     _lane_wants "$@" | lane_blobs || true
     GIT_NO_LAZY_FETCH=1 git -C "$WS" checkout -q -f --detach "$to" 2>/dev/null && return 0
-    timeout -k 5 "${LANE_GIT_SECONDS:-300}" git -C "$WS" checkout -q -f --detach "$to"; return
+    _lane_co "${LANE_GIT_SECONDS:-300}" "$to"; return
   fi
   git -C "$WS" checkout -q -f --detach "$to"
 }

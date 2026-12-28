@@ -42,6 +42,7 @@ out("again", ids["co_again"]["run"]); out("fc", ids["fc"]["run"]); out("early", 
 out("clone", name["Main with history, for the checks and the batch commit"]["run"]); out("tree", name["Main's work tree, for the checks and the batch commit"]["run"])
 out("retry", w["jobs"]["setup_retry"]["steps"][0]["run"])
 r = work[work.index("for (( k = 6;"):]; out("outbox", r[:r.index("\n")])
+out("work", r[:r.index("\n", r.index("bash tools/batch_pr.sh --loop"))])   # (from there to the loop's start)
 P
 cat > "$T/bin/sleep" <<'S'
 #!/usr/bin/env bash
@@ -145,7 +146,7 @@ rm -rf "$T/fc"; step fc BAD=99 LOOP_JOB=1 OMA_FC="$T/fc"; (( RC != 0 && $(sum) <
 rm -rf "$T/fc"; step fc BAD=1 LOOP_JOB= OMA_FC="$T/fc"; (( RC != 0 )) && [[ $(cat "$T/reads") == 1 && $(cat "$T/calls") == unset && ! -s $T/slept ]] || fail "a site lane's formal-conjectures changed"
 cl() { rm -rf "$T/main"; "$REAL_DATE" +%s > "$T/job-start"; step clone REUSED= STEP=0 WS="$T/main" "$@"; }
 cl BAD=6 ASK=400 LOOP_JOB=1 SHARD=2 LOOP_START_DELAY=170; [[ $RC == 0 ]] && (( $(cat "$T/reads") == 7 )) || fail "the loop's clone: $(cat "$T/log")"
-d=$(sed -n 's/^LOOP_START_DELAY=//p' "$T/env"); (( ${d:-0} >= $(sum) - 1200 && ${d:-0} <= $(sum) - 1200 + 40 )) || fail "a late clone does not shorten the loop: ${d:-none}, slept $(sum)"
+[[ ! -s $T/env ]] || fail "a late clone counted before the loop starts: $(cat "$T/env")"   # (counted once, just before the loop: below)
 cl BAD=1 LOOP_JOB=1 SHARD=2; [[ $RC == 0 && ! -s $T/env ]] || fail "a clone in time shortens the loop"
 cl BAD=1 ASK=700 LOOP_JOB=1 SHARD=2; (( RC == 0 && $(sum) >= 700 )) || fail "the clone's Retry-After"
 cl BAD=99 LOOP_JOB=1 SHARD=2; (( RC == 1 && $(sum) <= 4500 && $(cat "$T/reads") <= 8 )) || fail "the loop's clone: no end ($(sum) s)"
@@ -159,6 +160,29 @@ step tree WS="$T/wt" LOOP_JOB=1 BAD=2; (( RC == 0 && $(sum) >= 800 )) || fail "t
 step tree WS="$T/wt" LOOP_JOB=1 BAD=99; (( RC == 1 && $(sum) <= 1980 )) || fail "the loop's work tree: no end"
 step tree WS="$T/wt" LOOP_JOB= BAD=99; (( RC == 1 && $(cat "$T/reads") == 4 && $(sum) >= 420 && $(sum) < 510 )) || fail "a site lane's work tree changed"
 rm -f "$T/bin/git"
+fi
+
+if [[ $part == all || $part == setup ]]; then
+# --- the loop's time and its share of the map's REST calls, as the work step gives them to tools/batch_pr.sh. work <jobs>
+# <seconds since the job's start, none: not known> <variables>...
+mkdir -p "$T/wk/tools"; echo 'echo "$BATCH_LOOP_MINUTES $BATCH_MAP_REST_HOUR $BATCH_SHARDS" > "$FX/gave"' > "$T/wk/tools/batch_pr.sh"
+work() { local n=$1 ago=$2; shift 2; rm -f "$T/gave" "$T/job-start"; [[ $ago == none ]] || echo $(( $("$REAL_DATE" +%s) - ago )) > "$T/job-start"
+  sed "s/\${{ strategy.job-total }}/$n/g; s/\${{ matrix.shard }}/1/g; s/\${{ vars[^}]*}}/900/g" "$T/s/work" > "$T/work.sh"
+  ( cd "$T/wk" && env RUNNER_TEMP="$T" BATCH_MAP_REST_HOUR=600 "$@" bash -e "$T/work.sh" ) > "$T/log" 2>&1 || fail "the work step: $(cat "$T/log")"
+  read -r MIN HOUR SH < "$T/gave"; }
+# (every set-up off the loop, once, whichever step took it: the loop's end and its last checks' 70 minutes within 270)
+for ago in 0 300 1500 4200 7800 11000; do for d in "" 170 1600; do
+  work 6 "$ago" LOOP_START_DELAY="$d"; up=$(( ${d:-0} > ago ? ${d:-0} : ago ))
+  (( MIN * 60 <= 12000 - up && MIN * 60 > 12000 - up - 125 )) || fail "set-up of $ago s (staggers ${d:-0}): a loop of $MIN minutes"
+done; done
+work 6 13800; (( MIN <= 0 && 13800 + (MIN + 70) * 60 <= 16200 )) || fail "a set-up of 230 minutes: a loop of $MIN minutes"
+work 6 none LOOP_START_DELAY=170; (( MIN == 197 )) || fail "the job's start not known: a loop of $MIN minutes, not less its staggers"
+# (the map's calls: one job's as before at six, never more than six jobs' in all)
+for n in 6 7 8 9 10 11 12; do for h in 600 30 5000; do
+  work $n 0 BATCH_MAP_REST_HOUR=$h; [[ $SH == "$n" ]] && (( HOUR * n <= h * 6 && (HOUR + 1) * n > h * 6 && ( n > 6 || HOUR == h ) )) || fail "$n jobs, $h calls an hour each at six: $HOUR"
+done; done
+work 12 0 BATCH_MAP_REST_HOUR=x; [[ $HOUR == 45 ]] || fail "12 jobs, no number: $HOUR"
+work 6 0 BATCH_MAP_REST_HOUR=x; [[ $HOUR == x ]] || fail "6 jobs, no number: $HOUR"
 fi
 
 if [[ $part == all || $part == checkout ]]; then
@@ -177,6 +201,7 @@ case " $* " in
       echo "fatal: unable to access 'x': rate limited by 'x', please try again in ${ASK:-1} seconds" >&2; exit 128; fi ;;
   *" checkout "*) echo "checkout ${GIT_NO_LAZY_FETCH:-0}" >> "$FX/calls"
     if [[ ${GIT_NO_LAZY_FETCH:-0} == 1 && ${HANG:-0} == 1 ]]; then exec "$REAL_SLEEP" 60; fi
+    if [[ ${GIT_NO_LAZY_FETCH:-0} == 1 && ${HANG:-0} == 2 ]]; then exit 1; fi
     if [[ ${GIT_NO_LAZY_FETCH:-0} != 1 && ${NOGIT:-0} == 1 ]]; then echo "error: 429" >&2; exit 1; fi ;;
 esac
 exec "$REAL_GIT" "$@"
@@ -199,6 +224,31 @@ go LANE_CHECKOUT_LIMIT=900 BAD=1 CUT=1; there && [[ ! -s $T/slept && $(cat "$T/c
 go LANE_CHECKOUT_LIMIT=900 LANE_GIT_SECONDS=2 HANG=1; there && [[ $(paste -sd, "$T/calls") == "checkout 1,checkout 0" ]] || fail "a stalled checkout not cut: $(cat "$T/log")"
 # no limit (unset, 0, no number): the commands as before
 for l in "" 0 x -5; do go LANE_CHECKOUT_LIMIT="$l" BAD=1; there && [[ $(paste -sd, "$T/calls") == "checkout 1,checkout 0" && ! -s $T/slept ]] || fail "no limit ('$l') changed: $(cat "$T/calls") $(cat "$T/log")"; done
+# --- a checkout cut while it writes: main plus a batch's reductions a, b and c, the time over at b (its filter waits). What
+# was written is gone at once, and the next batch's checkout of main has main's files alone. Ended by TERM, and by KILL,
+# which leaves git's lock; with the limit, and without it
+mkdir -p "$O/reductions"; echo main > "$O/reductions/m.lean"; git -C "$O" add -A; git -C "$O" commit -qm d; M=$(git -C "$O" rev-parse HEAD)
+for f in a b c; do echo "$f" > "$O/reductions/$f.lean"; done; git -C "$O" add -A; git -C "$O" commit -qm batch; B=$(git -C "$O" rev-parse HEAD); git -C "$O" push -q "$T/co" main
+W=$T/co-ws1; git clone -q --no-checkout "file://$T/co" "$W"; git -C "$W" sparse-checkout set tools reductions; git -C "$W" checkout -q -f --detach "$M"; git -C "$W" update-ref refs/batch/main "$M"
+echo 'reductions/b.lean filter=slow' > "$W/.git/info/attributes"; git -C "$W" config filter.slow.smudge "touch $T/atb; $REAL_SLEEP 20; cat"
+cat > "$T/bin/timeout" <<'S'
+#!/usr/bin/env bash
+[[ $1 == -k && " $* " == *" checkout "* ]] || exec "$REAL_TIMEOUT" "$@"
+shift 3; if [[ $SIG == KILL ]]; then exec "$REAL_TIMEOUT" --foreground -s KILL 2 "$@"; fi; exec "$REAL_TIMEOUT" -k 1 2 "$@"
+S
+REAL_TIMEOUT=$(command -v timeout); export REAL_TIMEOUT; chmod +x "$T/bin/timeout"
+co1() { clean; RC=0; env PATH="$T/bin:$PATH" WS="$W" ROOT="$here" REPO=o/r GH_TOKEN=x "${@:2}" bash -c 'source "$ROOT/tools/batch_lib.sh"; source "$ROOT/tools/lane_rest.sh"; lane_checkout "$0" "$0"' "$1" > "$T/log" 2>&1 || RC=$?; }
+has() { ( cd "$W/reductions" && echo * ); }
+for sig in TERM KILL; do for l in 900 0; do
+  rm -f "$T/atb"; co1 "$B" LANE_CHECKOUT_LIMIT=$l SIG=$sig HANG=$(( l ? 0 : 2 ))   # (HANG=2: without the limit, the first try, which has no time of its own, fails)
+  [[ -e $T/atb && $RC != 0 && $(has) == m.lean ]] || fail "cut ($sig, limit $l): exit $RC, reductions: $(has), $(cat "$T/log")"
+  co1 "$M" LANE_CHECKOUT_LIMIT=$l SIG=$sig
+  [[ $RC == 0 && $(has) == m.lean && $(git -C "$W" rev-parse HEAD) == "$M" ]] || fail "after a cut ($sig, limit $l): exit $RC, reductions: $(has), $(cat "$T/log")"
+done; done
+# (one left by anything else goes too; one that cannot be taken away: no checkout, so no check on it; the batch's own stay)
+echo x > "$W/reductions/x.lean"; co1 "$M" LANE_CHECKOUT_LIMIT=900; [[ $RC == 0 && $(has) == m.lean ]] || fail "a file left there stays: $(has)"
+"$REAL_GIT" init -q "$W/reductions/r"; co1 "$M" LANE_CHECKOUT_LIMIT=900; [[ $RC != 0 ]] || fail "a work tree with files of no commit was given"; rm -rf "$W/reductions/r"
+rm "$W/.git/info/attributes" "$T/bin/timeout"; co1 "$B" LANE_CHECKOUT_LIMIT=900; [[ $RC == 0 && $(has) == "a.lean b.lean c.lean m.lean" ]] || fail "the batch's own files: $(has)"
 grep -q 'LANE_CHECKOUT_LIMIT=${BATCH_CHECKOUT_SECONDS:-0} lane_checkout ' "$here/tools/batch_pr.sh" || fail "batch_pr.sh gives no limit"
 grep -q "BATCH_CHECKOUT_SECONDS=\"\${{ vars.BATCH_CHECKOUT_SECONDS || '900' }}\" .*BATCH\|BATCH_CHECKOUT_SECONDS=\"\${{ vars.BATCH_CHECKOUT_SECONDS || '900' }}\" SITE" "$Y" || fail "the loop gives no limit"
 fi
