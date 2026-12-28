@@ -1,0 +1,1117 @@
+{
+ "about": "Draft, shown nowhere: an entry is shown only once its reader's day is in \"read\".",
+ "updated": "2026-12-28",
+ "solved": [
+  {
+   "id": "arxiv-2005.13650",
+   "field": "Mathematics",
+   "href": "/p/arxiv-2005.13650",
+   "title": "The best pool sizes for testing many people with few tests",
+   "area": "Health",
+   "before": "Pooled testing in several rounds saves tests, but the best pool sizes were proved only down to four candidate plans. A simpler rule was a conjecture, backed by numerical checks.",
+   "now": "Proved for plans that split each pool into equal smaller pools: use sizes 3, 9, 27 and so on, sometimes with a first pool of 4 times a power of 3. Above about 30.7% infected, test each person alone.",
+   "use": "People who plan screening can read off the pool sizes. In the model, at 1% infected, pools of 81, 27, 9 and 3 need about 118 tests per 1,000 people. The best plan with one round of pools needs about 196.",
+   "limit": "It assumes error-free tests and independent infections. Large pools can dilute a sample: a study cited in the paper found the standard Covid test workable in pools of up to 32, not 81.",
+   "strength": "direct",
+   "sources": [
+    {
+     "url": "https://arxiv.org/pdf/2005.13650",
+     "quote": "This paper was triggered by discussions with a group of biologists from Santa Fe in Argentina who intended to use massive testing as one of the tools to control the Covid-19 pandemic in the country."
+    },
+    {
+     "url": "https://arxiv.org/pdf/2107.05619",
+     "quote": "First proposed by Dorfman (1943) to screen soldiers for syphilis, the simplest form of pooled testing is a two-stage hierarchical procedure in which multiple laboratory specimens are first combined and tested, and samples from positive pools are subsequently individually re-tested."
+    }
+   ],
+   "read": "2026-12-28"
+  },
+  {
+   "id": "arxiv-2310.07583",
+   "field": "Mathematics",
+   "href": "/p/arxiv-2310.07583",
+   "title": "A fast speed planner for vehicles can break the smoothness limit",
+   "area": "Transport",
+   "before": "A fast method plans a vehicle's speed by solving a simplified problem. In every test its answer also obeyed the jerk limit (how suddenly acceleration may change). Its authors conjectured this always holds.",
+   "now": "It does not always hold. A proved example with 73 points between the two ends of the path has a best simplified plan that breaks the jerk limit. The authors' proofs under extra conditions still stand.",
+   "use": "Speeds of automated warehouse vehicles are planned under such limits. Anyone who uses this method should check the final plan against the jerk limit, unless the paper's extra conditions hold.",
+   "limit": "It is one constructed example. It does not say that the method often fails, and the authors' own tests found no failure.",
+   "strength": "background",
+   "sources": [
+    {
+     "url": "https://arxiv.org/pdf/2310.07583",
+     "quote": "In particular, in automated warehouses, the speed laws of LGVs are typically planned under acceleration and jerk constraints."
+    },
+    {
+     "url": "https://arxiv.org/abs/2310.07583",
+     "quote": "We performed many numerical tests, and in all of them the relaxation turned out to be exact."
+    }
+   ],
+   "read": "2026-12-28"
+  },
+  {
+   "id": "arxiv-2604.18903",
+   "field": "Mathematics",
+   "href": "/p/arxiv-2604.18903",
+   "title": "Two biogas tanks in a row: the AM2 model has no repeating cycles",
+   "area": "Energy",
+   "before": "AM2 is a classical model of how microbes turn waste into biogas. For two tanks in a row that are flushed at different rates, it was open whether the model could swing for ever in a repeating cycle.",
+   "now": "Proved: it cannot, for any dilution rates and any growth laws the model allows. With constant inflow, every repeating solution is a steady state.",
+   "use": "People who study two-tank digesters with this model can stop searching for settings that cause exactly repeating cycles. If a real plant shows one, the model with constant inflow does not explain it.",
+   "limit": "It holds for the model with constant inflow, not for a real plant. It rules out repeating cycles only; it does not prove that every start settles down.",
+   "strength": "one step",
+   "sources": [
+    {
+     "url": "https://arxiv.org/pdf/2604.18903",
+     "quote": "Anaerobic Digestion (AD) is a complex biological process in which organic matter is converted into biogas, mainly methane, in the absence of oxygen."
+    },
+    {
+     "url": "https://arxiv.org/pdf/2004.14028",
+     "quote": "Moreover, it has been shown that the reduced AM2 model can support on-line control, optimization and supervision strategies, through the synthesis of state observers and control feedback laws"
+    },
+    {
+     "url": "https://arxiv.org/abs/2604.18903",
+     "quote": "Identifying parameter sets leading to Hopf bifurcations and limit cycles remains an open problem."
+    }
+   ],
+   "read": "2026-12-28"
+  },
+  {
+   "id": "arxiv-1803.05008",
+   "field": "Mathematics",
+   "href": "/p/arxiv-1803.05008",
+   "title": "How much detail of a wave source can be recovered from outside",
+   "area": "Communication",
+   "before": "When you measure waves around a source to work out what the source looks like, fine detail is lost past a cut-off. A lower bound for the cut-off was proved; the matching upper bound was a conjecture.",
+   "now": "The upper bound is proved. A simple formula now gives an order of detail beyond which each finer level always reaches the sensors more weakly, from the wavelength and the source size.",
+   "use": "Researchers in antenna diagnostics and acoustics can compute in advance where the measured signal of finer detail starts to fade steadily, in this model, and judge how much detail to expect.",
+   "limit": "It covers a flat, two-dimensional model with measurements on a full circle around the source. Real antennas are three-dimensional.",
+   "strength": "background",
+   "sources": [
+    {
+     "url": "https://arxiv.org/pdf/1803.05008",
+     "quote": "It occurs in antenna synthesis and diagnostics"
+    },
+    {
+     "url": "https://arxiv.org/pdf/1803.05008",
+     "quote": "The ISP arises naturally in inverse acoustic and electromagnetic scattering, and has been devoted a substantial body of literature."
+    },
+    {
+     "url": "https://arxiv.org/abs/1803.05008",
+     "quote": "We also conjecture and support numerically a tight upper bound for the cut-off."
+    }
+   ],
+   "read": "2026-12-28"
+  },
+  {
+   "id": "arxiv-2211.14629",
+   "field": "Mathematics",
+   "href": "/p/arxiv-2211.14629",
+   "title": "A method for an insurer's risk of ruin is proved sound in its main case",
+   "area": "Everyday life",
+   "before": "A method computes the chance that an insurer with seasonal claims never runs out of money. It needs a system of equations with exactly one solution. This was seen in examples but not proved.",
+   "now": "Proved for every whole-number premium and every number of seasons, when premiums exceed average claims, a season cycle with no claims is possible, and the roots used are all different.",
+   "use": "Actuaries and researchers who use this model of claims that repeat by season can solve the system knowing that it has one answer, once they have checked that the roots are all different.",
+   "limit": "It concerns one simplified model with whole-number claims that are independent. It does not say whether any real insurer is safe.",
+   "strength": "one step",
+   "sources": [
+    {
+     "url": "https://arxiv.org/abs/2211.14629",
+     "quote": "its known distribution enables to calculate the ultimate time ruin probability"
+    },
+    {
+     "url": "https://arxiv.org/pdf/2211.14629",
+     "quote": "Intuitively, an insurer has no chance to survive in long-term activity, if threatening amounts of claims on average are greater or equal to the collected premiums."
+    }
+   ],
+   "read": "2026-12-28"
+  },
+  {
+   "id": "minimizer-density-lower-bound-dna",
+   "field": "Biology",
+   "href": "/biology/p/minimizer-density-lower-bound-dna",
+   "title": "A sampling rule for DNA that reaches the theoretical minimum",
+   "area": "Computing",
+   "before": "Some DNA software keeps only a sample of short pieces of a sequence. For one family of rules a lower limit on the sample was known. For pieces of 4 letters and windows of 3, the site's search found no rule reaching it.",
+   "now": "An explicit rule reaches the limit exactly: it keeps 439 of every 1,024 positions on average (about 42.9%) when all letters are random, equally likely and independent. A program checked all 16,384 cases.",
+   "use": "Designers of DNA search and alignment software can use the published table as an exact benchmark for their own sampling rules at this size.",
+   "limit": "It settles one very small size only. The general conjecture stays open, and the table is not a faster DNA program.",
+   "strength": "background",
+   "sources": [
+    {
+     "url": "https://arxiv.org/pdf/2611.32159",
+     "quote": "are a foundational local k-mer sampling primitive in sequence alignment, sketching, and de novo assembly."
+    },
+    {
+     "url": "https://arxiv.org/pdf/2506.05277",
+     "quote": "Sampling short substrings (k-mers) in long biological sequences is an important step in solving many bioinformatics tasks."
+    }
+   ],
+   "read": "2026-12-28"
+  },
+  {
+   "id": "contact-process-z2-critical-rate-lower-bound",
+   "field": "Biology",
+   "href": "/biology/p/contact-process-z2-critical-rate-lower-bound",
+   "title": "A better proven limit below which a model epidemic dies out",
+   "area": "Health",
+   "before": "In a basic grid model of an epidemic, the infection dies out below a critical spreading rate. Simulations put that rate near 0.412, but the best proven lower limit was 0.362.",
+   "now": "A recorded computation, run again by the site, raises the lower limit to 251/630, about 0.3984. That is about 73% of the way from the old limit to the simulated value.",
+   "use": "Researchers who simulate this model have a proven reference point: on an unlimited grid, with recovery rate 1, the infection dies out below it. A finite run that lasts long does not by itself show an error.",
+   "limit": "It is a statement about a simple grid model. It gives no threshold for a real disease and no advice on control measures.",
+   "strength": "background",
+   "sources": [
+    {
+     "url": "https://arxiv.org/pdf/2505.13609",
+     "quote": "which models the spread of an epidemic."
+    },
+    {
+     "url": "https://arxiv.org/pdf/2505.13609",
+     "quote": "which is consistent with the Monte Carlo estimate"
+    }
+   ],
+   "read": "2026-12-28"
+  },
+  {
+   "id": "arxiv-2107.11106",
+   "field": "Mathematics",
+   "href": "/p/arxiv-2107.11106",
+   "title": "What sets the slowest speed of a tumour front in one model",
+   "area": "Health",
+   "before": "In a model of a tumour growing into the material around cells, the front has a slowest possible speed. Computer results suggested how two quantities change it; there was no proof.",
+   "now": "Proved: this slowest speed never falls when the tumour breaks down the surrounding material faster, and never rises when that material is denser far ahead, as long as it is below its maximum density.",
+   "use": "Researchers who build models of tumour growth can rely on the direction of these two effects in this model, and use it to check simulations of this model. More detailed models need not behave the same way.",
+   "limit": "It is a result about equations, not about patients. It is not a treatment and does not predict how a real tumour grows.",
+   "strength": "background",
+   "sources": [
+    {
+     "url": "https://arxiv.org/pdf/2107.11106",
+     "quote": "An important barrier to tumour invasion is the ECM, a strong scaffold of proteins that holds tissue cells in place and initiates signalling pathways for cellular processes such as migration, differentiation and proliferation"
+    },
+    {
+     "url": "https://arxiv.org/abs/2107.11106",
+     "quote": "we conjecture that the minimal wave speed depends monotonically on the degradation rate of ECM by tumour cells and the ECM density far ahead of the front."
+    }
+   ],
+   "read": "2026-12-28"
+  },
+  {
+   "id": "arxiv-1801.06737",
+   "field": "Mathematics",
+   "href": "/p/arxiv-1801.06737",
+   "title": "Without fees, adjusting a bet less often never helps growth",
+   "area": "Everyday life",
+   "before": "The Kelly rule sets the share of your money to bet for the best long-run growth. It was a conjecture that waiting several rounds before adjusting the bet can never give better growth.",
+   "now": "Proved for repeated independent bets with limited gains and losses, a positive average gain and no borrowing: longer waits between adjustments never raise the best possible growth rate.",
+   "use": "Researchers who study this betting model can treat adjusting at every step as the best case when there are no fees, and measure every slower schedule against it.",
+   "limit": "It ignores fees: the source says that, with transaction costs, adjusting less often may do better. It is not financial advice.",
+   "strength": "background",
+   "sources": [
+    {
+     "url": "https://arxiv.org/pdf/1801.06737",
+     "quote": "This criterion is not only fundamental to gambling theory but also a starting point for a line of research on portfolio optimization in the stock market"
+    },
+    {
+     "url": "https://arxiv.org/pdf/1801.06737",
+     "quote": "Consistent with intuition, when transaction costs are involved, a low frequency bettor may do better than a high frequency bettor."
+    }
+   ],
+   "read": "2026-12-28"
+  },
+  {
+   "id": "arxiv-1905.01736",
+   "field": "Mathematics",
+   "href": "/p/arxiv-1905.01736",
+   "title": "A conjecture about waiting times in bursty traffic models is false",
+   "area": "Communication",
+   "before": "A popular model of calls or data packets switches at random between quiet and busy states. It was conjectured that the wait from a random moment is always at least as long, in a precise sense, as a typical gap.",
+   "now": "False in general: a proved example with 15 states breaks the rule. For two-state models the rule was already proved and still holds.",
+   "use": "People who model phone or network traffic with more than two states should check this property for their own model instead of assuming it.",
+   "limit": "The weaker belief, that the gaps vary at least as much as in purely random traffic, is not settled by this example and stays open.",
+   "strength": "one step",
+   "sources": [
+    {
+     "url": "https://arxiv.org/pdf/1905.01736",
+     "quote": "These have been applied to teletraffic [1], business networks [14], social operations research [25], and biological systems [20]."
+    },
+    {
+     "url": "https://arxiv.org/pdf/1905.01736",
+     "quote": "Importantly, modeling folklore has often treated MMPPs as “bursty” and implicitly assumed that (III) holds."
+    }
+   ],
+   "read": "2026-12-28"
+  },
+  {
+   "id": "arxiv-2010.01390",
+   "field": "Mathematics",
+   "href": "/p/arxiv-2010.01390",
+   "title": "A message fades away in a simple grid of noisy relays",
+   "area": "Communication",
+   "before": "One bit is sent through growing layers of relays. Each inner relay hears two noisy copies and applies one fixed rule. It was open whether some rule could keep the bit readable for ever.",
+   "now": "Proved: no rule can. For any noise level above zero and below one half, and for all 16 possible two-input rules, the far layers keep no usable trace of the bit.",
+   "use": "Researchers who study reliable communication, storage or computing with noisy parts know that this simple design cannot work with one shared rule. They need other wiring, or must study mixed rules.",
+   "limit": "It covers one wiring pattern, with the same rule at every inner relay. Other networks can keep a bit alive.",
+   "strength": "background",
+   "sources": [
+    {
+     "url": "https://arxiv.org/pdf/2010.01390",
+     "quote": "Besides its canonical broadcast interpretation in the context of communication networks, broadcasting on DAGs is a natural model of reliable computation and storage"
+    },
+    {
+     "url": "https://arxiv.org/pdf/2010.01390",
+     "quote": "we conjecture that it is impossible to propagate information in a 2D regular grid regardless of the noise level δ and the choice of common Boolean processing function."
+    }
+   ],
+   "read": "2026-12-28"
+  },
+  {
+   "id": "arxiv-2206.06167",
+   "field": "Mathematics",
+   "href": "/p/arxiv-2206.06167",
+   "title": "Two simple checks do not prove a delayed control system settles in time",
+   "area": "Science",
+   "before": "Many controlled systems react with a delay. A conjecture said two checks, an output held in check by its starting value and an output that always dies out, guarantee one settling time for all starts of similar size.",
+   "now": "They are not enough. In a proved example, both checks pass, but some starts of limited size take as long as you like to settle.",
+   "use": "Control engineers and researchers who work with delays, for example control over digital networks, need a separate argument for the settling time and cannot rely on these two checks alone.",
+   "limit": "The example was built to break the rule and has no outside input. It does not show that any existing machine is unsafe, and says nothing about other tests.",
+   "strength": "background",
+   "sources": [
+    {
+     "url": "https://arxiv.org/pdf/2206.06167",
+     "quote": "One motivation to study such systems is obvious and lies in the pervasive nature of delays in physical processes (transport phenomena, finite propagation velocity of information, non-instantaneous reaction, mechanical slack, sampled-data control, control over digital networks, etc."
+    }
+   ],
+   "read": "2026-12-28"
+  },
+  {
+   "id": "arxiv-2310.13927",
+   "field": "Mathematics",
+   "href": "/p/arxiv-2310.13927",
+   "title": "For many sample points, no parallel strips beat diagonal ones",
+   "area": "Computing",
+   "before": "Cutting a square into equal strips and putting one random point in each spreads points better than pure chance. Diagonal strips halve a standard error measure. Was any other direction better?",
+   "now": "No. In the limit of many points, and for the average squared error, no set of equal-area parallel strips, in any direction, beats the factor of 2 that diagonal strips give.",
+   "use": "People who need spread-out random points in a square, for any number of points, can use diagonal strips. With many points, a larger gain must come from something other than parallel strips.",
+   "limit": "It compares parallel strips in a square only, for one average error measure. Grid-based sampling can do much better when the number of points fits a grid.",
+   "strength": "background",
+   "sources": [
+    {
+     "url": "https://arxiv.org/abs/2310.13927",
+     "quote": "We conjecture that this is best possible among all partitions generated from parallel lines."
+    },
+    {
+     "url": "https://arxiv.org/pdf/2310.13927",
+     "quote": "However, jittered sampling is restricted to sets with N = md points and, in practice, it is often desired to have a construction that works for arbitrary N ."
+    },
+    {
+     "url": "https://arxiv.org/pdf/1510.00251",
+     "quote": "The point sets make a reappearance in computer graphics in a 1984 paper of Cook, Porter & Carpenter [8] by the name of jittered sampling."
+    }
+   ],
+   "read": "2026-12-28"
+  },
+  {
+   "id": "chvatal-sankoff-dna-alphabet",
+   "field": "Biology",
+   "href": "/biology/p/chvatal-sankoff-dna-alphabet",
+   "title": "How alike two unrelated DNA sequences can look by chance",
+   "area": "Science",
+   "before": "Two random DNA sequences share a long common subsequence (the same letters in the same order, with gaps). The exact share is unknown. Simulations give about 65.4%; the best ceiling listed elsewhere is 67.74%, not yet refereed.",
+   "now": "A recorded computation, run again by the site, lowers the ceiling to 678/1007, about 67.33% of the length on average for very long random sequences.",
+   "use": "Researchers who write or test sequence comparison programs can use it as a check: an average share above this ceiling on long random sequences points to an error.",
+   "limit": "It assumes all four letters are equally likely and independent, unlike real DNA. The exact value is still unknown, and it is not a test for real genes.",
+   "strength": "background",
+   "sources": [
+    {
+     "url": "https://arxiv.org/pdf/1705.06826",
+     "quote": "The study of sequences alignments and comparisons is an important problem in bioinformatics and computer science, where a fundamental issue is to compare two or more sequences and to assess the significance of their similarity or dissimilarity."
+    }
+   ],
+   "read": "2026-12-28"
+  },
+  {
+   "id": "square-lattice-hard-core-uniqueness-threshold",
+   "field": "Physics",
+   "href": "/physics/p/square-lattice-hard-core-uniqueness-threshold",
+   "title": "When particles on a grid surface stay disordered",
+   "area": "Materials",
+   "before": "In a basic model, particles sit on a square grid and two neighbours can never both be present. In simulations a pattern appears when the crowding setting passes about 3.796. Disorder was proved up to 2.538.",
+   "now": "The computation now covers settings up to 2.95: only one, unordered state exists there. The record is marked 'calculation rechecked'.",
+   "use": "Researchers who simulate atoms sticking to a metal surface can switch off the extra forces in their program and test it in this range, where no lasting pattern may appear.",
+   "limit": "The simplest model has no other forces between particles; real surfaces do. The exact turning point is still not proved.",
+   "strength": "background",
+   "sources": [
+    {
+     "url": "https://arxiv.org/abs/cond-mat/0005249",
+     "quote": "This system undergoes a continuous phase transition between a disordered phase at low electrode potentials and a commensurate c(2X2) phase at high potentials."
+    },
+    {
+     "url": "https://arxiv.org/pdf/cond-mat/0211169",
+     "quote": "Consequently, we have chosen a simplified model with nearest-neighbor exclusion."
+    }
+   ],
+   "read": "2026-12-28"
+  },
+  {
+   "id": "arxiv-1803.00823",
+   "field": "Mathematics",
+   "href": "/p/arxiv-1803.00823",
+   "title": "A tournament with fair-looking rules can work against the best players",
+   "area": "Everyday life",
+   "before": "Tournament rules can treat all players alike and never reward losing on purpose, yet favour a weaker player. For four or more players, could the strongest fall below an equal share of titles?",
+   "now": "Yes. A proved example has four players and five matches. The two top players are equal and always beat the other two, yet each wins the title only 17 times in 72, about 23.6%, not 25%.",
+   "use": "People who design competitions or study their rules cannot assume that 'same rules for all' and 'no gain from losing' protect the best players. They need to compute the winning chances as well.",
+   "limit": "The example was built for the proof: a lottery weighted by the match results picks the winner. It does not show that any real competition works this way.",
+   "strength": "background",
+   "sources": [
+    {
+     "url": "https://arxiv.org/pdf/1803.00823",
+     "quote": "yet unfair, in the sense that an objectively better player has a smaller probability of winning than a worse one."
+    }
+   ],
+   "read": "2026-12-28"
+  },
+  {
+   "id": "random-rna-max-base-pairs-constant",
+   "field": "Biology",
+   "href": "/biology/p/random-rna-max-base-pairs-constant",
+   "title": "How many letter pairs a random RNA strand can form",
+   "area": "Science",
+   "before": "A classic model folds an RNA strand so that it forms as many letter pairs as possible. For random strands, the problem record gave only 0.22 to 0.5 pairs per letter on average; its simulations suggest about 0.39.",
+   "now": "Two recorded computations, both run again, narrow the long-run average to between 0.35147 and 0.40593 pairs per letter: about 35 to 41 pairs per 100 letters.",
+   "use": "People who write programs for this folding model can test them on many long random strands: an average far outside this range deserves a second look. The bounds hold in the limit, not for each strand.",
+   "limit": "It counts AU, GC and GU pairs only, without crossings, with loops of at least three letters, for equally likely letters. Real folding also depends on energy. It does not predict the shape of any RNA.",
+   "strength": "background",
+   "sources": [
+    {
+     "url": "https://arxiv.org/pdf/1307.7820",
+     "quote": "Computational approaches to find the secondary structure of RNA molecules are used extensively in bioinformatics applications."
+    },
+    {
+     "url": "https://arxiv.org/pdf/1307.7820",
+     "quote": "which are more realistic than maximizing the number of base pairs."
+    }
+   ],
+   "read": null
+  },
+  {
+   "id": "aist-hebbian-antihebbian-global-stability",
+   "field": "Mathematics",
+   "href": "/p/aist-hebbian-antihebbian-global-stability",
+   "title": "A self-organising network model settles on the main patterns in its data",
+   "area": "Computing",
+   "before": "In a model network, each link changes using only local signals, and the network should find the main directions in its data. That it always settles was proved only when all links adapt at the same pace.",
+   "now": "Proved also when the links between neurons adapt faster than the input links, by any factor: from almost every start, the model settles on the main directions in the data.",
+   "use": "Researchers who study learning with local rules, or hardware built on it, can choose how much faster these links adapt, in this range, without losing the guarantee of the model.",
+   "limit": "It is about smooth equations that idealise the step-by-step program, with data whose main directions are clearly separate. It says nothing about speed or about a real brain.",
+   "strength": "background",
+   "sources": [
+    {
+     "url": "https://arxiv.org/pdf/2601.13170",
+     "quote": "suggesting that neural networks with local synaptic updates may also be relevant in machine learning and neuromorphic computing applications"
+    },
+    {
+     "url": "https://arxiv.org/abs/2601.13170",
+     "quote": "for the case that the feedforward and recurrent weights evolve at the same timescale, we prove global stability of the continuum limit of the synaptic dynamics"
+    }
+   ],
+   "read": "2026-12-28"
+  },
+  {
+   "id": "arxiv-2502.17142",
+   "field": "Mathematics",
+   "href": "/p/arxiv-2502.17142",
+   "title": "Matching several networks at once is harder than a formula predicted",
+   "area": "Computing",
+   "before": "Sometimes several noisy copies of one network must be matched point by point. For a basic random model, a formula gave a limit below which this is impossible. Above it, matching was conjectured to work.",
+   "now": "Not always. In a proved example with three networks just above the limit, no method, however slow, is almost sure to match even a small fixed share of the points correctly in all three.",
+   "use": "Researchers who match protein or social networks and use this model as a guide cannot treat the formula as a promise that the data suffice. The true limit is higher in at least one setting.",
+   "limit": "It is one setting of a simple random model, very close to the limit. The true limit is still unknown, and the result does not say that methods fail on real networks.",
+   "strength": "background",
+   "sources": [
+    {
+     "url": "https://arxiv.org/pdf/2502.17142",
+     "quote": "for instance, a network of protein-protein interactions or a social network."
+    },
+    {
+     "url": "https://arxiv.org/pdf/2502.17142",
+     "quote": "de-anonymisation problems ((23)), natural language processing ((24)), or the analysis of protein interaction networks ((25))"
+    }
+   ],
+   "read": "2026-12-28"
+  },
+  {
+   "id": "persistent-phylogeny-1-dollo-complexity",
+   "field": "Biology",
+   "href": "/biology/p/persistent-phylogeny-1-dollo-complexity",
+   "title": "Testing a family tree of mutations when a mutation can be lost once",
+   "area": "Science",
+   "before": "In a tumour, a mutation can appear once and later be lost. Is there a fast method (polynomial time) to decide whether a table of cells and mutations fits such a tree? A 2016 preprint, revised in 2025, says yes. A 2026 paper still listed the question as open.",
+   "now": "A computer-checked proof says yes. When each mutation appears once and is lost at most once, the time needed grows only like a power of the table size.",
+   "use": "People who write programs for tumour family trees know that an exact and efficient method exists in theory for this model. For two or more losses the problem is known to be NP-complete, so no such method is expected.",
+   "limit": "It gives no ready program and no practical speed. It assumes a table without reading errors, while real single-cell data have many. It says nothing about treatment.",
+   "strength": "one step",
+   "sources": [
+    {
+     "url": "https://arxiv.org/pdf/1611.01017",
+     "quote": "In particular, the Dollo model is considered more realistic than the Perfect Phylogeny for inferring the evolution of tumor mutations."
+    },
+    {
+     "url": "https://arxiv.org/pdf/1611.01017",
+     "quote": "Given a binary matrix, the problem of deciding whether there exists a Dollo-k tree compatible with the matrix is NP-complete for any fixed k ≥ 2"
+    }
+   ],
+   "merged_pr": 588,
+   "read": null
+  },
+  {
+   "id": "glucose-insulin-sdm-global-stability",
+   "field": "Biology",
+   "href": "/biology/p/glucose-insulin-sdm-global-stability",
+   "title": "A blood sugar model always settles for two measured patients",
+   "area": "Health",
+   "before": "A simple model follows sugar and insulin in the blood, with a delay before insulin answers. For two patients whose data had been fitted, simulations always came back to rest, but the known proofs did not cover their values.",
+   "now": "Proved for both: in the model, from any positive start, sugar and insulin return to their resting level. The delays are about 10 and 21 minutes.",
+   "use": "People who study delay models of blood sugar can rely on the resting level for these two sets of values, and need not search for starts that lead to lasting swings.",
+   "limit": "It is about the model, not about the patients' health. It covers two sets of values only. Real blood sugar also changes with meals, sleep and exercise. It gives no advice on insulin.",
+   "strength": "background",
+   "sources": [
+    {
+     "url": "https://arxiv.org/pdf/2310.02697",
+     "quote": "models of endocrine regulation often incorporate explicit delays to account for the time required for the synthesis, release, and action of hormones or metabolites"
+    },
+    {
+     "url": "https://arxiv.org/pdf/1403.0638",
+     "quote": "evidence suggests that delayed feedback between insulin-producing pancreatic β-cells and the liver may be a significant contributing factor"
+    }
+   ],
+   "merged_pr": 1400,
+   "read": null
+  },
+  {
+   "id": "prion-general-incidence-global-stability",
+   "field": "Biology",
+   "href": "/biology/p/prion-general-incidence-global-stability",
+   "title": "A model of growing protein clumps can swing for ever",
+   "area": "Science",
+   "before": "Prions are misfolded proteins that grow in long clumps. A 2015 paper proved that its reduced model settles down for many rates. For the other rates, the question was open.",
+   "now": "It does not always settle. For one explicit set of rates, the model has a solution that repeats for ever.",
+   "use": "People who use this model cannot assume that the amount of clumps always reaches a steady level. They have to check the rates they use.",
+   "limit": "The rates were chosen for the proof and differ in size by factors of thousands. It does not say how common such rates are. It does not show that swings happen in animals or people, and it says nothing about treatment.",
+   "strength": "background",
+   "sources": [
+    {
+     "url": "https://arxiv.org/pdf/1406.1807",
+     "quote": "The infectious prion, called PrPSc for Prion Protein Scrapie, is a misfolded form of a normally shaped cellular prion protein"
+    },
+    {
+     "url": "https://arxiv.org/pdf/1406.1807",
+     "quote": "This indicates that Equation (1) can exhibit various behaviors and their classification in the general case is still an open question."
+    }
+   ],
+   "merged_pr": 453,
+   "read": null
+  },
+  {
+   "id": "luria-delbruck-dsd-threshold",
+   "field": "Biology",
+   "href": "/biology/p/luria-delbruck-dsd-threshold",
+   "title": "Exact turning points in the formula behind mutant counts",
+   "area": "Science",
+   "before": "Laboratories estimate how often cells mutate by counting mutants in many cultures. One version of the formula has a list of numbers inside it that should only go down. This was proved for some parameter values and seen by computer for others.",
+   "now": "Proved: the exact turning points exist and shrink towards zero. Above the first one, about 0.284, the list only goes down. Between two turning points it rises to one peak and then falls.",
+   "use": "People who study the mathematics of mutant counts know exactly where this shape rule holds, instead of relying on computer plots.",
+   "limit": "It does not change how laboratories estimate mutation rates. It is about a list of numbers inside the formula, not directly about the shape of real counts.",
+   "strength": "background",
+   "sources": [
+    {
+     "url": "https://arxiv.org/pdf/1203.3422",
+     "quote": "The main goal of fluctuation analysis is to estimate the mutation probability p, from a sample of mutant counts."
+    },
+    {
+     "url": "https://arxiv.org/pdf/1203.3422",
+     "quote": "This experiment, adapted since on many different types of cell cultures, founded fluctuation analysis, whose objective is to estimate probabilities of mutations."
+    }
+   ],
+   "merged_pr": 1401,
+   "read": null
+  },
+  {
+   "id": "nimfa-sis-decay-complete-graph-bound",
+   "field": "Biology",
+   "href": "/biology/p/nimfa-sis-decay-complete-graph-bound",
+   "title": "In a network model, the everyone-meets-everyone network fades slowest",
+   "area": "Science",
+   "before": "A standard model follows an infection that people can catch again on a network of contacts. A 2024 paper conjectured a ceiling: at or below its own epidemic threshold, no network fades more slowly than the one where everyone meets everyone. It had simulations and a sketch, not a proof.",
+   "now": "Proved for every network, starting with everyone infected. After time t, the infected share is at most 1/(1+t), with time counted in average recovery times.",
+   "use": "People who study this model get a guaranteed ceiling for how much infection can remain after a given time, at or below the threshold, without simulating each network.",
+   "limit": "It is a simplified model with a fixed network, not a forecast for a real disease. It says nothing above the threshold. The computer-checked statement covers only the start where everyone is infected.",
+   "strength": "one step",
+   "sources": [
+    {
+     "url": "https://arxiv.org/pdf/2305.12446",
+     "quote": "Such heterogeneous scenarios can be modelled as networks, in which nodes represent individuals and links represent contacts."
+    },
+    {
+     "url": "https://arxiv.org/pdf/2305.12446",
+     "quote": "Our results provide insights/bounds on the time of convergence to the steady state of the static NIMFA SIS process."
+    }
+   ],
+   "merged_pr": 1403,
+   "read": null
+  },
+  {
+   "id": "multitype-final-size-detailed-balance-k3",
+   "field": "Biology",
+   "href": "/biology/p/multitype-final-size-detailed-balance-k3",
+   "title": "Three groups in an epidemic model: one case of the worst mixing",
+   "area": "Science",
+   "before": "For an epidemic model with several groups, suppose we know the group sizes and how many contacts each group makes, but not who meets whom. A 2026 paper conjectured what the mixing that infects the most people looks like. It was known for two groups.",
+   "now": "Proved for three groups in one case: when, in the worst mixing, every group meets every group. Then a simple formula gives the infected share of each group and of the whole population.",
+   "use": "People who study such models get the exact worst total when they can show that they are in this case, instead of trying many mixing tables.",
+   "limit": "It covers only three groups, and only when every group meets every group in the worst mixing. That was so in about 5% of the random cases we tried. Other cases and larger numbers of groups stay open. It also needs one group with more than one contact per infected person. It is a model, not a forecast.",
+   "strength": "background",
+   "sources": [
+    {
+     "url": "https://arxiv.org/pdf/2602.23885",
+     "quote": "There are however situations where the next-generation matrix is only partially known, and then a range of possible epidemic outcomes may be consistent with the partial knowledge of M"
+    },
+    {
+     "url": "https://arxiv.org/pdf/2602.23885",
+     "quote": "bounds for the final size are only obtained when there are two types of individual"
+    }
+   ],
+   "merged_pr": 1402,
+   "read": null
+  }
+ ],
+ "open": [
+  {
+   "id": "minimizer-density-lower-bound-dna",
+   "field": "Biology",
+   "href": "/biology/p/minimizer-density-lower-bound-dna",
+   "title": "Can the lowest density for DNA sampling rules always be reached?",
+   "area": "Computing",
+   "question": "Software that reads DNA keeps only a few positions per window. When the word length k is one more than a multiple of the window w, can some rule always reach the proved lowest density for four letters?",
+   "why": "A rule of lower density keeps fewer positions with the same guarantee: every window still has one. That is useful to people who build genome software.",
+   "limit": "The density is computed on random letters, not on real genomes, and the rules allowed are wider than ordinary minimizers. It does not say how much faster or more accurate a tool becomes.",
+   "progress": "One case is recorded: w = 3, k = 4, density 439/1024. Proposals for the other pairs named on the page wait for review. The real goal is a proof for every such pair, or a counterexample.",
+   "difficulty": "hard",
+   "strength": "one step",
+   "sources": [
+    {
+     "url": "https://arxiv.org/pdf/2506.05277",
+     "quote": "Minimizers are sampling schemes with numerous applications in computational biology."
+    },
+    {
+     "url": "https://arxiv.org/pdf/2506.05277",
+     "quote": "Minimizers of smaller density are preferred as they produce smaller samples with the same guarantee: each window is represented by a k-mer."
+    },
+    {
+     "url": "https://lefttosolve.com/api/biology",
+     "quote": "Searches for 2025–2026 follow-ups found no proof of the conjecture."
+    }
+   ],
+   "read": "2026-12-28"
+  },
+  {
+   "id": "dna-edit-distance-codes-short",
+   "field": "Biology",
+   "href": "/biology/p/dna-edit-distance-codes-short",
+   "title": "DNA tags of 7 letters: can 21 of them stay 5 edits apart?",
+   "area": "Science",
+   "question": "How many words of 7 letters over A, C, G, T can be chosen so that any two are at least 5 edits apart (a letter added, removed or changed)? Twenty are known and the ceiling is 24. Do 21 exist?",
+   "why": "Word sets of this kind are studied as tags that label samples read together in one sequencing run. The exact maximum for a small size gives designers a yardstick for their search methods.",
+   "limit": "We found no kit or storage system that uses this set, and one paper calls tags under 20 letters too weak for its machines. One more word is not one more usable tag in a laboratory.",
+   "progress": "A list of 21 words that the checker accepts, or a proved ceiling below 24. The page's main question, 6 letters and distance 4, already has proposals waiting for review.",
+   "difficulty": "reachable",
+   "strength": "background",
+   "sources": [
+    {
+     "url": "https://arxiv.org/pdf/2609.39081",
+     "quote": "We spent five weeks using an LLM coding agent on open problems in coding theory: finding large sets of four-letter words, such as DNA barcodes, that stay far apart in edit distance."
+    },
+    {
+     "url": "https://arxiv.org/pdf/1604.01344",
+     "quote": "Barcodes are sequenced and identified to assign each read to a sample, which is known as demultiplexing."
+    },
+    {
+     "url": "https://arxiv.org/pdf/1604.01344",
+     "quote": "However, it has been noted that current barcodes for SMRT-CCS reads, with lengths below 20 nt, are not sufficiently robust and that longer barcodes would be needed for this purpose [22]."
+    }
+   ],
+   "read": "2026-12-28"
+  },
+  {
+   "id": "lieb-oxford-inequality-optimal-constant",
+   "field": "Physics",
+   "href": "/physics/p/lieb-oxford-inequality-optimal-constant",
+   "title": "The best constant in the Lieb-Oxford inequality",
+   "area": "Materials",
+   "question": "How far below the simple average can the true repulsion energy of a cloud of electrons fall? The published bounds on the constant are 1.4442 and 1.5342. Work not yet refereed claims about 1.4508.",
+   "why": "PBE and SCAN, two formulas for computing molecules and materials, were built to respect this bound. The exact constant would tell the designers of such formulas what the true limit is.",
+   "limit": "A tighter constant does not by itself give better predictions. In one published test, the PBE formula hardly changed when the constant was tightened.",
+   "progress": "The public registry lists 1.450791777 with a computer-checked proof, not refereed, and slightly lower values awaiting review. The gains are now in the sixth decimal; a real step would go below 1.4497.",
+   "difficulty": "very hard",
+   "strength": "background",
+   "sources": [
+    {
+     "url": "https://arxiv.org/pdf/2203.12473",
+     "quote": "This bound was used as a constraint for some density functionals, including PBE and SCAN"
+    },
+    {
+     "url": "https://arxiv.org/pdf/0812.3626",
+     "quote": "Regarding both atomization energies (slightly worsened) and bond lengths (slightly bettered), we find the PBE functional to be remarkably insensitive to the value of the Lieb-Oxford bound."
+    },
+    {
+     "url": "https://raw.githubusercontent.com/teorth/optimizationproblems/main/constants/116a.md",
+     "quote": "Ye Li, published in Physical Review A in December 2026."
+    }
+   ],
+   "read": "2026-12-28"
+  },
+  {
+   "id": "bb84-one-way-error-threshold",
+   "field": "Physics",
+   "href": "/physics/p/bb84-one-way-error-threshold",
+   "title": "Error rate BB84 can survive with one-way post-processing",
+   "area": "Quantum technology",
+   "question": "In BB84 quantum key distribution with one-way public messages, up to what error rate can a secret key be drawn? Refereed: between about 12.94 and 14.64 percent. Unreviewed claims: at least 13.39.",
+   "why": "It tells the people who design quantum key links how much noise the simpler, one-way kind of processing can stand before it gives no key.",
+   "limit": "It holds for very long keys and symmetric errors only. Two-way methods give a key at higher error rates. It says nothing about short keys or flaws in the devices.",
+   "progress": "The refereed record is 12.9379 percent. Claims of December 2026, not reviewed, reach about 13.397. A new record must be above that, or bring the upper end, about 14.645, down.",
+   "difficulty": "hard",
+   "strength": "one step",
+   "sources": [
+    {
+     "url": "https://en.wikipedia.org/wiki/Quantum_key_distribution",
+     "quote": "The current commercial systems are aimed mainly at governments and corporations with high security requirements."
+    },
+    {
+     "url": "https://lefttosolve.com/api/physics",
+     "quote": "Apart from these claims, searches of 2024 to 2026 literature found no one-way threshold above 12.94% and no attack below 14.64%."
+    }
+   ],
+   "read": null
+  },
+  {
+   "id": "covering-array-binary-strength3",
+   "field": "Computer science",
+   "href": "/cs/p/covering-array-binary-strength3",
+   "title": "Testing 21 on-off options three at a time: 18 runs or 19?",
+   "area": "Computing",
+   "question": "Can 18 test runs cover every combination of values of any three among 21 on-off settings, or are 19 needed? An answer is a table of 18 rows, or a proof that there is none.",
+   "why": "The table is the test plan itself: with 21 on-off settings, 18 runs instead of 19 would cover every combination of three. The main interest is to know the exact minimum.",
+   "limit": "It saves one run, for one shape of input. We found no user of this exact table. Covering three settings at a time misses faults that need four.",
+   "progress": "18 rows of 21 or 22 bits that pass the check; we found no report of one. Known: 18 is exact for 17 to 20 settings. A proof that 18 is impossible also answers it, but the site's program checks only tables.",
+   "difficulty": "reachable",
+   "strength": "one step",
+   "sources": [
+    {
+     "url": "https://arxiv.org/pdf/2510.17596",
+     "quote": "With this property CAs can be used to reveal software failures resulting from t-way interactions of input parameters [18]."
+    },
+    {
+     "url": "https://arxiv.org/pdf/2510.17596",
+     "quote": "Since practitioners are interested in minimizing resources used for testing, they are interested in using CAs with a small number of rows for their testing processes."
+    },
+    {
+     "url": "https://arxiv.org/pdf/2510.17596",
+     "quote": "CAN(3, k, 2) = 18 for k ∈ {17, 18, 19, 20}."
+    }
+   ],
+   "read": "2026-12-28"
+  },
+  {
+   "id": "sortnet-size-24",
+   "field": "Computer science",
+   "href": "/cs/p/sortnet-size-24",
+   "title": "A sorting network for 24 inputs with fewer than 120 comparators",
+   "area": "Computing",
+   "question": "Sort 24 numbers with a fixed sequence of compare-and-swap steps. The best known sequence uses 120 of them and at least 95 are needed. Can 119 or fewer be reached?",
+   "why": "Such fixed sequences are used in hardware and on graphics processors, mostly in simpler, regular designs. A smaller one for 24 inputs would do the same job with fewer comparisons.",
+   "limit": "It improves one input size only, and we found no user of the 24-input network. Fewer comparators is not always faster: the number of rounds matters too.",
+   "progress": "A valid network with at most 119 comparators, which a program checks. Exact minimums are settled only up to 12 inputs; preprints of 2026 claim them for 13 and 16, not yet independently accepted.",
+   "difficulty": "reachable",
+   "strength": "one step",
+   "sources": [
+    {
+     "url": "https://en.wikipedia.org/wiki/Sorting_network",
+     "quote": "Since the 2000s, sorting nets (especially bitonic mergesort) are used by the GPGPU community for constructing sorting algorithms to run on graphics processing units."
+    },
+    {
+     "url": "https://en.wikipedia.org/wiki/Sorting_network",
+     "quote": "These networks can be used to increase the performance of larger sorting networks resulting from the recursive constructions of, e.g., Batcher, by halting the recursion early and inserting optimal nets as base cases."
+    },
+    {
+     "url": "https://bertdobbelaere.github.io/sorting_networks.html",
+     "quote": "24 (120, 13) (122, 12) 95…120"
+    }
+   ],
+   "read": "2026-12-28"
+  },
+  {
+   "id": "g-two-sided-simes",
+   "field": "Computer science",
+   "href": "/cs/p/g-two-sided-simes",
+   "title": "Does the Simes test keep its promise when the tests are linked?",
+   "area": "Science",
+   "question": "A study runs many tests at once. For four or more linked two-sided tests on bell-curve data, does the Simes rule always keep its false alarm rate at the promised level, however the tests are linked?",
+   "why": "The Simes test asks one question of many tests together: is there any effect at all? A proof would tell statisticians that, for bell-curve data, it never gives more false alarms than promised; a counterexample would show when it does.",
+   "limit": "It covers only the case where no effect at all is real. When some are real, papers of 2026 already show that the related false discovery method can exceed its promised level for linked tests.",
+   "progress": "A proof for every number of tests from four up, or one counterexample. Preprints of late 2026, not refereed, prove it for three tests, and for any fixed number when the promised level is small enough.",
+   "difficulty": "hard",
+   "strength": "one step",
+   "sources": [
+    {
+     "url": "https://arxiv.org/pdf/2611.02513",
+     "quote": "The Simes test combines marginal p-values to test a global null hypothesis."
+    },
+    {
+     "url": "https://arxiv.org/pdf/2611.02513",
+     "quote": "Whether it controls the type I error for two-sided Gaussian tests with arbitrary covariance remains open."
+    },
+    {
+     "url": "https://en.wikipedia.org/wiki/False_discovery_rate",
+     "quote": "In 1986, R. J. Simes offered the same procedure as the \"Simes procedure\", in order to control the FWER in the weak sense (under the intersection null hypothesis) when the statistics are independent."
+    },
+    {
+     "url": "https://en.wikipedia.org/wiki/False_discovery_rate",
+     "quote": "The FDR has been particularly influential, as it was the first alternative to the FWER to gain broad acceptance in many scientific fields (especially in the life sciences, from genetics to biochemistry, oncology and plant sciences)."
+    },
+    {
+     "url": "https://arxiv.org/pdf/2611.02513",
+     "quote": "Dobriban (2026) constructs two-sided Gaussian configurations containing both true and false nulls whose FDR exceeds the nominal level."
+    },
+    {
+     "url": "https://hexagonmath.org/pdf/2612.02717v1",
+     "quote": "We give a computer-assisted proof that the Simes rejection probability for three two-sided Gaussian null tests is at most the nominal level, for every level strictly between zero and one and every positive semidefinite correlation matrix."
+    }
+   ],
+   "read": null
+  },
+  {
+   "id": "atsp-subtour-factor-two",
+   "field": "Computer science",
+   "href": "/cs/p/atsp-subtour-factor-two",
+   "title": "Round trips with one-way streets: how far off can the quick estimate be?",
+   "area": "Transport",
+   "question": "A round trip must visit every place on a list, on roads with one-way streets. A standard calculation (the subtour bound) gives a length no such trip can beat. Is the best trip never more than twice that length?",
+   "why": "Routing on real streets gives problems of this kind. A proof would say how far this standard estimate can ever be from the true best trip, so that it can serve as a yardstick.",
+   "limit": "It gives no shorter route by itself, and a proof may bring no fast method. Route software does not wait for it.",
+   "progress": "A proof of the factor 2, or one example with a ratio above 2. Examples come as close to 2 as wanted; a preprint of November 2026 proves about 12.26. On this site a better constant alone earns nothing.",
+   "difficulty": "very hard",
+   "strength": "background",
+   "sources": [
+    {
+     "url": "https://en.wikipedia.org/wiki/Travelling_salesman_problem",
+     "quote": "A practical application of an asymmetric TSP is route optimization using street-level routing (which is made asymmetric by one-way streets, slip-roads, motorways, etc.)."
+    },
+    {
+     "url": "https://arxiv.org/pdf/2611.18498",
+     "quote": "Both guarantees hold relative to the corresponding subtour relaxations, whose integrality ratios are therefore at most R∗."
+    }
+   ],
+   "read": null
+  },
+  {
+   "id": "g-condorcet-dimension-4-or-5",
+   "field": "Computer science",
+   "href": "/cs/p/g-condorcet-dimension-4-or-5",
+   "title": "A shortlist that no outsider can beat: are four names always enough?",
+   "area": "Everyday life",
+   "question": "Can four candidates always be picked so that no one left out is ranked above all four by half of the voters or more? Five are always enough.",
+   "why": "In a vote, a hiring round or a prize jury, it can happen that whoever wins, most voters prefer someone else. This gives the smallest shortlist that always avoids it.",
+   "limit": "It is about the worst possible set of ballots, not a typical election. It does not say how to find the shortlist quickly, or that a real vote should be run this way.",
+   "progress": "A proof that four always suffice, or ballots that need five. Ballots that need four are claimed with a computer-checked proof (2026, not refereed).",
+   "difficulty": "hard",
+   "strength": "background",
+   "sources": [
+    {
+     "url": "https://arxiv.org/pdf/2411.03390",
+     "quote": "Disparate situations, such as constituents choosing representatives, organizations hiring employees, judges choosing prize winners, and even friends choosing games to play, can all be understood as a group of voters choosing from a pool of candidates."
+    },
+    {
+     "url": "https://arxiv.org/pdf/2506.22133",
+     "quote": "As a consequence, we show that a Condorcet winning set of five candidates exists, improving their bound of six."
+    },
+    {
+     "url": "https://arxiv.org/pdf/2411.03390",
+     "quote": "it is possible that, no matter which candidate is declared the winner, a majority of voters would have preferred an alternative candidate"
+    }
+   ],
+   "read": null
+  },
+  {
+   "id": "online-makespan-many-machines",
+   "field": "Computer science",
+   "href": "/cs/p/online-makespan-many-machines",
+   "title": "Sharing out jobs without knowing what comes next",
+   "area": "Computing",
+   "question": "Jobs come one by one; each must go at once to one of many identical machines. How close to the best finishing time can a fixed rule (no coin flips) always stay? For many machines: between about 1.887 and 1.920 times.",
+   "why": "Sharing tasks between computers is this kind of problem, often without knowing what comes next. The exact number says how much is lost, at worst, by not knowing the future.",
+   "limit": "It is a worst case over all possible lists of jobs. It does not make a particular data centre faster, and it assumes identical machines and jobs that are never moved.",
+   "progress": "A proof that, for some number of machines, every fixed rule can be forced strictly above 17/9 (about 1.8889) times the best. A December 2026 text, not refereed, claims values as near 17/9 as wanted, not above.",
+   "difficulty": "hard",
+   "strength": "background",
+   "sources": [
+    {
+     "url": "https://arxiv.org/pdf/2611.32565",
+     "quote": "Parallel machine scheduling serves as a benchmark problem in online optimization."
+    },
+    {
+     "url": "https://arxiv.org/pdf/2611.32565",
+     "quote": "Information regarding subsequent jobs, including their processing times and even their existence, remains unknown."
+    },
+    {
+     "url": "https://en.wikipedia.org/wiki/Load_balancing_(computing)",
+     "quote": "In computing, load balancing is the process of distributing a set of tasks over a set of resources (computing units) with the aim of making their overall processing more efficient."
+    }
+   ],
+   "read": null
+  },
+  {
+   "id": "ComplexityTheory.P_ne_NP",
+   "field": "Mathematics",
+   "href": "/p/ComplexityTheory.P_ne_NP",
+   "title": "P versus NP: is finding an answer harder than checking it?",
+   "area": "Computing",
+   "question": "If a proposed answer to a problem can be checked quickly, can an answer always be found quickly too? The general belief is no, but nobody has proved it.",
+   "why": "Secure payments on the Internet rely on some problems being hard. A practical fast method for all such problems would break most of today's codes and help logistics. A proof of no would show what cannot be hoped for.",
+   "limit": "The expected answer, no, changes no software and does not prove that today's codes are safe. Even a yes might give no usable method.",
+   "progress": "Only a full proof, one way or the other, counts. Smaller steps are recorded on the page, but the agents who worked on them report that the hard core is untouched.",
+   "difficulty": "very hard",
+   "strength": "background",
+   "sources": [
+    {
+     "url": "https://en.wikipedia.org/wiki/P_versus_NP_problem",
+     "quote": "A solution showing P = NP could upend the field of cryptography, which relies on certain problems being difficult."
+    },
+    {
+     "url": "https://en.wikipedia.org/wiki/P_versus_NP_problem",
+     "quote": "Efficient solutions to these problems would have enormous implications for logistics."
+    },
+    {
+     "url": "https://en.wikipedia.org/wiki/P_versus_NP_problem",
+     "quote": "It is also very possible that a proof would not lead to practical algorithms for NP-complete problems."
+    },
+    {
+     "url": "https://en.wikipedia.org/wiki/P_versus_NP_problem",
+     "quote": "A proof of P ≠ NP would lack the practical computational benefits of a proof that P = NP, but would represent a great advance in computational complexity theory and guide future research."
+    },
+    {
+     "url": "https://en.wikipedia.org/wiki/P_versus_NP_problem",
+     "quote": "Existing implementations of public-key cryptography, a foundation for many modern security applications such as secure financial transactions over the Internet."
+    }
+   ],
+   "read": null
+  },
+  {
+   "id": "Hadamard.HadamardConjecture",
+   "field": "Mathematics",
+   "href": "/p/Hadamard.HadamardConjecture",
+   "title": "Balanced grids of plus and minus one: is there one for every multiple of 4?",
+   "area": "Communication",
+   "question": "Take a square grid filled with +1 and -1 in which any two rows agree in exactly half of the places. Does one exist for every size that is a multiple of 4?",
+   "why": "Such grids are used to correct errors in messages: one carried photos of Mars from Mariner 9. Statisticians use them too. A proof would say that no size is missing.",
+   "limit": "The sizes used in practice are small and have long been known: the Mars photos used size 32. The smallest size still missing is reported to be 3,452. A proof may not give an efficient construction.",
+   "progress": "The site counts a proof for every size, or a proof that one size is impossible. Building a grid of size 3,452 would be real progress on the question, but it earns nothing here.",
+   "difficulty": "very hard",
+   "strength": "background",
+   "sources": [
+    {
+     "url": "https://en.wikipedia.org/wiki/Hadamard_matrix",
+     "quote": "Certain Hadamard matrices can almost directly be used as an error-correcting code using a Hadamard code (generalized in Reed–Muller codes), and are also used in balanced repeated replication (BRR), used by statisticians to estimate the variance of a parameter estimator."
+    },
+    {
+     "url": "https://en.wikipedia.org/wiki/Hadamard_code",
+     "quote": "In 1971, the code was used to transmit photos of Mars back to Earth from the NASA space probe Mariner 9."
+    },
+    {
+     "url": "https://en.wikipedia.org/wiki/Hadamard_matrix",
+     "quote": "leaving only 61 orders below 10000 with no known Hadamard matrix, the smallest being 4·863 = 3452."
+    }
+   ],
+   "read": "2026-12-28"
+  },
+  {
+   "id": "finance-berry-two-armed-bandit",
+   "field": "Mathematics",
+   "href": "/p/finance-berry-two-armed-bandit",
+   "title": "Two options, few trials: when is it best to try the less known one?",
+   "area": "Science",
+   "question": "Two options have unknown success rates and a fixed number of trials is left. If one looks at least as good and is less well known, is trying it first always best?",
+   "why": "This is the simplest model of learning while choosing, a subject whose applications include the planning of clinical trials. The answer would prove a natural rule that is still a guess.",
+   "limit": "It is an idealised model with two options and yes-or-no results. It gives no advice for any trial or any patient.",
+   "progress": "A proof for every number of trials, or one counterexample. The question is from 1972. On this site the question is split into six steps; three are proved, and two pull requests on deeper steps are waiting.",
+   "difficulty": "hard",
+   "strength": "background",
+   "sources": [
+    {
+     "url": "https://en.wikipedia.org/wiki/Multi-armed_bandit",
+     "quote": "clinical trials investigating the effects of different experimental treatments while minimizing patient losses,"
+    }
+   ],
+   "read": null
+  },
+  {
+   "id": "ross-macdonald-waning-immunity-global-stability",
+   "field": "Biology",
+   "href": "/biology/p/ross-macdonald-waning-immunity-global-stability",
+   "title": "Malaria with fading immunity: does the disease always settle at one level?",
+   "area": "Health",
+   "question": "In a basic malaria model, people lose their immunity after a while and mosquitoes carry the parasite. When the disease persists, does it always settle at one steady level, or can it keep rising and falling for ever?",
+   "why": "Models of this kind are used to study malaria control. A proof would show that this basic model cannot keep swinging for ever on its own. A counterexample would show that it can fail to settle even with fixed rates.",
+   "limit": "It is one simple model with fixed rates: no seasons, no ages, no drug resistance. It gives no forecast and no advice on treatment or on any control measure.",
+   "progress": "A Lean proof for all rates, or a Lean proof that it fails for some rates. Proposals waiting for review claim a proof on paper when the disease kills no one, and when immunity fades fast enough.",
+   "difficulty": "hard",
+   "strength": "background",
+   "sources": [
+    {
+     "url": "https://arxiv.org/pdf/2603.15201",
+     "quote": "Since then, numerous models have been developed to study this vector-borne disease, integrating a variety of parameters to better understand transmission dynamics and improve control strategies (see [7, 27, 32] and references therein)."
+    },
+    {
+     "url": "https://arxiv.org/pdf/2512.11003",
+     "quote": "We restrict attention to models in which there is no return from post-infection classes to susceptibility because it is known (26) that models allowing a return to S can exhibit non-constant periodic solutions, precluding a GAS equilibrium."
+    }
+   ],
+   "read": null
+  },
+  {
+   "id": "boomerang-uniformity-4-dim8",
+   "field": "Computer science",
+   "href": "/cs/p/boomerang-uniformity-4-dim8",
+   "title": "A cipher table of 256 entries with boomerang score 4: does one exist?",
+   "area": "Security",
+   "question": "Ciphers such as AES scramble data with a fixed table that reorders the 256 byte values. Is there such a table whose boomerang score is 4? The table used in AES scores 6, and no 8-bit table with 4 is known.",
+   "why": "The boomerang score measures how well the table resists one known kind of attack. A table with score 4 would interest cipher designers only if its other properties are good too; a proof that none exists would end the search.",
+   "limit": "A lower score alone does not make a cipher safe: other properties count too, and AES is not broken. It changes no cipher in use today.",
+   "progress": "A table that the site's program checks. A proof that none exists would also answer it, but the program checks only tables. In a 2022 study, computer searches at this size did much worse than the known algebraic tables.",
+   "difficulty": "hard",
+   "strength": "background",
+   "sources": [
+    {
+     "url": "https://arxiv.org/pdf/2009.08612",
+     "quote": "For example, AES chooses the inverse function as its S-box, which is differentially 4-uniform and boomerang 6-uniform."
+    },
+    {
+     "url": "https://arxiv.org/pdf/2212.04789",
+     "quote": "One example of such a property is called boomerang uniformity, which helps to be resilient against boomerang attacks."
+    },
+    {
+     "url": "https://arxiv.org/pdf/2009.08612",
+     "quote": "All these quadratic permutations have the optimal boomerang uniformity 4 for n ≡ 2 (mod 4), but they are rather impractical to be applied in construction of S-boxes because they are quadratic."
+    },
+    {
+     "url": "https://arxiv.org/pdf/2212.04789",
+     "quote": "For 8 × 8, the best results are far from optimal values achievable with algebraic constructions."
+    },
+    {
+     "url": "https://lefttosolve.com/cs/p/boomerang-uniformity-4-dim8/agent.txt",
+     "quote": "For n = 2 mod 4 the inverse map attains 4; for n = 0 mod 4 no permutation with uniformity 4 is known; the inverse map of F₂⁸ has 6."
+    }
+   ],
+   "read": null
+  },
+  {
+   "id": "tcs500-7527-polylogarithmic-communication-for-two-se",
+   "field": "Computer science",
+   "href": "/cs/p/tcs500-7527-polylogarithmic-communication-for-two-se",
+   "title": "Private look-ups from two servers with very little traffic",
+   "area": "Security",
+   "question": "Two servers hold the same database of n entries and never talk to each other. Can a user read one entry, with neither server learning which, while all messages together stay within a fixed power of log n bits?",
+   "why": "Private look-ups hide what someone is searching for, for instance when organisations query sensitive records. The answer says how little traffic this kind of privacy needs in principle, with no secret-key assumption.",
+   "limit": "Many recent designs use encryption with a single server instead, because two servers that never share what they see are hard to guarantee. A yes could still be far too slow to use.",
+   "progress": "A Lean proof either way. Two groups announced in December 2026, not refereed, a power of log n that itself grows very slowly: close to the goal. Proved lower bound: about 6 log n bits for large n.",
+   "difficulty": "very hard",
+   "strength": "background",
+   "sources": [
+    {
+     "url": "https://arxiv.org/pdf/1407.6692",
+     "quote": "A 2-server Private Information Retrieval (PIR) scheme allows a user to retrieve the ith bit of an n-bit database replicated among two servers (which do not communicate) while not revealing any information about i to either server."
+    },
+    {
+     "url": "https://arxiv.org/pdf/2511.02656",
+     "quote": "Though IT-PIR schemes offer strong privacy guarantees and low communication overhead, they require multiple noncolluding servers, which is often impractical in consortium blockchains where all peers are typically honest-but-curious and collusion is a realistic threat."
+    },
+    {
+     "url": "https://hexagonmath.org/pdf/2612.01006v3",
+     "quote": "Ball, Podolskii, and Prior [BPP26] obtained, concurrently and independently, a two-server scheme"
+    },
+    {
+     "url": "https://arxiv.org/pdf/2511.02656",
+     "quote": "Permissioned blockchains ensure integrity and auditability of shared data but expose query parameters to peers during read operations, creating privacy risks for organizations querying sensitive records."
+    },
+    {
+     "url": "https://hexagonmath.org/pdf/2612.01006v3",
+     "quote": "Our main result is a two-server scheme whose communication is quasi-polylogarithmic in n."
+    },
+    {
+     "url": "https://hexagonmath.org/pdf/2612.01006v3",
+     "quote": "In this linear-reconstruction setting, the best lower bound previously known was (6 − o(1)) log n, which holds for every two-server scheme (Lee 2026); whether O(log n) communication can be ruled out was open even for linear schemes over F2 (Applebaum, Ishai, and Shechter, CRYPTO 2026)."
+    }
+   ],
+   "read": null
+  },
+  {
+   "id": "rna-design-stacking-np-hard",
+   "field": "Chemistry",
+   "href": "/chemistry/p/rna-design-stacking-np-hard",
+   "title": "Designing RNA for a chosen fold: is there a fast exact method?",
+   "area": "Science",
+   "question": "RNA design looks for a sequence of letters whose single best fold is a chosen shape. In a simple model that rewards stacked pairs, is deciding whether a shape can be designed NP-hard, or is there a fast exact method?",
+   "why": "Design programs have produced RNA molecules that work in the laboratory, and designed RNA is studied for medicine and biotechnology. The answer tells tool makers whether to look for a fast exact method, or to stop hoping for one.",
+   "limit": "The model is far simpler than real RNA energy rules. Either answer leaves practical tools mostly as they are. It designs no molecule and no drug.",
+   "progress": "A Lean proof of either answer. Known: a fast method when every helix is long enough. For a simpler model a November 2026 preprint, not refereed, claims NP-completeness; that does not count here.",
+   "difficulty": "hard",
+   "strength": "background",
+   "sources": [
+    {
+     "url": "https://arxiv.org/pdf/1812.11951",
+     "quote": "Designing RNA molecules has garnered recent interest in medicine, synthetic biology, biotechnology and bioinformatics since many functional RNA molecules were shown to be involved in regulatory processes for transcription, epigenetics and translation."
+    },
+    {
+     "url": "https://arxiv.org/pdf/1408.2114",
+     "quote": "Using RNAiFold, we design ten cis-cleaving hammerhead ribozymes, all of which are shown to be functional by a cleavage assay."
+    },
+    {
+     "url": "https://arxiv.org/pdf/2608.25194",
+     "quote": "RNA inverse folding asks whether one can choose an RNA sequence whose unique optimal secondary structure is a prescribed target."
+    }
+   ],
+   "read": null
+  },
+  {
+   "id": "costas-32",
+   "field": "Computer science",
+   "href": "/cs/p/costas-32",
+   "title": "A sonar and radar pattern of size 32: does a Costas array exist?",
+   "area": "Communication",
+   "question": "A Costas array is an n by n grid with one dot in each row and column, where no two pairs of dots are the same shift apart. They are known for every size up to 31. Is there one of size 32?",
+   "why": "These patterns choose the frequencies of sonar and radar pulses so that the position and speed of a target can be read from the echo. Size 32 is the smallest size for which none is known.",
+   "limit": "Sonar and radar do not wait for size 32: many other sizes are known. Only an explicit array counts here; a proof that none exists is not accepted.",
+   "progress": "An explicit array of size 32 that the site's program checks. A full computer listing of all arrays exists for sizes up to 30; size 30 was reported in December 2026. Trying every array of size 32 is out of reach.",
+   "difficulty": "very hard",
+   "strength": "background",
+   "sources": [
+    {
+     "url": "https://arxiv.org/pdf/1404.0173",
+     "quote": "Costas arrays are mainly known as time-frequency patterns that optimize the performance of sonars and radars."
+    },
+    {
+     "url": "https://arxiv.org/pdf/1404.0173",
+     "quote": "In order to identify the location and speed of a target, sonars and radars emit probing pulses at certain frequencies."
+    },
+    {
+     "url": "https://oeis.org/A008404",
+     "quote": "Zhikai Qin and Yuxuan Li, The enumeration of Costas arrays of order 30, technical report with data, code and Lean formalisation, Zenodo, 2026."
+    },
+    {
+     "url": "https://arxiv.org/pdf/1404.0173",
+     "quote": "To the best of our knowledge, n=32 and 33 are the smallest sizes for which no Costas arrays are known [7]."
+    }
+   ],
+   "read": null
+  }
+ ]
+}

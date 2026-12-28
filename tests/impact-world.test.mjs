@@ -79,7 +79,7 @@ test("highlights first in their order, then results with most uses; newest use f
 test("the switch: off, /impact is the most useful problems as before and /impact/problems is 404; the menu follows", () => {
   assert.match(source("lib/flags.ts"), /export const IMPACT_WORLD_ENABLED = process\.env\.NEXT_PUBLIC_IMPACT_WORLD === "1";/);
   const page = source("app/impact/page.tsx");
-  assert.match(page, /return IMPACT_WORLD_ENABLED \? <ImpactWorld data=\{shown\(PUBLISHED as Published, \(id\) => !!find\(id\)\)\} find=\{find\} \/> : <UsefulProblems \/>;/);
+  assert.match(page, /return IMPACT_WORLD_ENABLED \? <ImpactWorld data=\{shown\(PUBLISHED as Published, \(id\) => !!find\(id\)\)\} find=\{find\} solved=\{byArea\(world\(\)\.solved, exists\)\} open=\{byArea\(world\(\)\.open, exists\)\} \/> : <UsefulProblems \/>;/);
   assert.match(page, /: USEFUL_META;/);
   assert.match(source("app/impact/problems/page.tsx"), /if \(!IMPACT_WORLD_ENABLED\) notFound\(\);/);
   assert.match(source("app/impact/problems/page.tsx"), /export const metadata = IMPACT_WORLD_ENABLED \? USEFUL_META : \{\};/);
