@@ -316,6 +316,28 @@ on_new() { [[ $(cat "$fx/remote" 2>/dev/null) == https://new.example:8443* ]]; }
 ax; on_new && fail "3f: a stop that could not be saved: the next run used the new server"
 grep -q "one that had it died or could not write its stop" "$fx/err" && [[ -s $fx/axhold ]] || fail "3f: the hold left was not said, or was taken away: $(grep SITE_AX "$fx/err")"
 rm -f "$fx/axhold"; ax; on_new || fail "3f: the hold cleared by a person still holds"
+# 3f2. (SITE_AX_BEHIND_FALLBACK) A server whose main checkout stays behind: each claim gives its files back and says until
+# when nothing is claimed (the stub writes it with tools/site_batch_remote.sh's own line): the lane waits that long before
+# the next claim, and after three in a row has the usual server until its run ends, the hold kept until then. Two in a
+# row, then a claim that took the file away: counted from none again. Without the setting: claims back to back
+grep -F '.ax-stop.behind' "$here/tools/site_lane.sh" > /dev/null || fail "3f2: tools/site_lane.sh does not read the file"
+{ echo 'if [[ ${SITE_AX_BEHIND_FALLBACK:-} =~ ^[1-9] && ${LEANFAST_URL:-} == https://new.example* ]]; then now=$(date +%s); r_behind=$SITE_AX_BEHIND_FALLBACK; log() { :; }'
+  grep -F '>> "$SITE_AX_STOP_FILE.behind"' "$here/tools/site_batch_remote.sh" || echo ':'
+  echo "fi; echo \"\$(date +%s) \${LEANFAST_URL#https://} \$([[ -e $fx/axhold ]] && echo held)\" >> $fx/when"
+  echo "[[ ! -e $fx/clears || \$(wc -l < $fx/when) != 3 ]] || rm -f \"\$SITE_AX_STOP_FILE.behind\""; } > "$fx/during"
+for o in 0 1; do
+  rm -f "$fx/when" "$fx/clears"; : > "$fx/when"
+  axrun 18 SITE_AX_MODE=land SITE_AX_BEHIND_FALLBACK=4 SITE_LANE_OVERLAP=$o SITE_LANE_OVERLAP_POLL=1
+  [[ $(awk '$2 ~ /^new/' "$fx/when" | wc -l) == 3 && $(sed -n 4p "$fx/when") == *" usual.example held" ]] || fail "3f2, overlap $o: the claims: $(head -6 "$fx/when" | tr '\n' ';')"
+  awk 'NR > 1 && NR <= 4 && $1 - t < 4 { bad = 1 } { t = $1 } END { exit bad }' "$fx/when" || fail "3f2, overlap $o: a claim before the time given: $(head -4 "$fx/when" | tr '\n' ';')"
+  (( $(grep -c "stayed behind in three claims in a row (SITE_AX_BEHIND_FALLBACK)" "$fx/err") == 1 )) || fail "3f2, overlap $o: not said once"
+  [[ ! -e $fx/axhold && ! -e $fx/axstop ]] || fail "3f2, overlap $o: the hold left, or a stop written, at the run's end"
+done
+: > "$fx/when"; : > "$fx/clears"; axrun 14 SITE_AX_MODE=land SITE_AX_BEHIND_FALLBACK=2; rm -f "$fx/clears"
+awk 'NR <= 5 && $2 !~ /^new/ { bad = 1 } END { exit bad || NR < 5 }' "$fx/when" || fail "3f2: a claim that took the file away did not start the count again: $(head -6 "$fx/when" | tr '\n' ';')"
+: > "$fx/when"; axrun 4 SITE_AX_MODE=land
+awk '$2 !~ /^new/ { bad = 1 } END { exit bad || NR < 4 }' "$fx/when" && ! grep -q SITE_AX_BEHIND "$fx/err" || fail "3f2, not set: $(wc -l < "$fx/when") claims: $(head -6 "$fx/when" | tr '\n' ';')"
+rm -f "$fx/during"
 # 3g. What the new server's lane needs, read again before every claim (Julian's review, 22 Dec). The replay's summary on
 # main, in its one form, with none wrong:
 rm -f "$fx/axreplay"; ax; on_new && fail "3g: used with no replay's summary"

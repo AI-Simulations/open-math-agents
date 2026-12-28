@@ -1279,7 +1279,9 @@ jobs:
           SITE_AX_MODE: ${{ vars.SITE_AX_MODE || '' }}
           SITE_AX_SAMPLE: ${{ vars.SITE_AX_SAMPLE || '' }}
           # seconds: a land-mode claim of that lane whose files the new server answers with nothing but "main checkout is
-          # behind" for that long gives them back (tools/site_batch_remote.sh r_behind_seen); empty: off
+          # behind" for that long gives them back (tools/site_batch_remote.sh r_behind_seen) and the lane waits as long again;
+          # after three such claims in a row its usual server for the rest of the run (tools/site_lane.sh ax_behind). 600 is
+          # the value to start with; empty: off
           SITE_AX_BEHIND_FALLBACK: ${{ vars.SITE_AX_BEHIND_FALLBACK || '' }}
           # a land-mode claim's waves (tools/site_batch_remote.sh): every SITE_WAVE_SECONDS, and when the server has nothing
           # in flight once SITE_WAVE_MIN_SECONDS passed since the last (variables; defaults 150 and 0: as before). Fewer,

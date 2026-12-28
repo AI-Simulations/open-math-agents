@@ -150,7 +150,7 @@ r_try=1800; r_tail=0
 r_synctries=0; r_syncwait=90; r_syncnext=0; r_envfetch=180
 # (SITE_AX_BEHIND_FALLBACK, below at r_behind_seen: the seconds, 0 off; the first and the last "behind" answer since any
 # other one; when the files held were all sent for a last answer)
-r_behind=0; r_bh_at=0; r_bh_last=0; r_bh_try=0
+r_behind=0; r_bh_at=0; r_bh_last=0; r_bh_try=0; r_bh_other=0   # (r_bh_other=1: the claim had some other answer)
 # (RSRV: the newest env_commit a verdict was read against, a commit of main the server's checkout held: r_srv_has)
 RSRV=""; R_GHS=""; R_NTIPS=()
 # Dynamically scoped by r_poll: all coalescing work, without changing the sync-retry horizon.
@@ -1055,12 +1055,16 @@ r_sync_retry() {
 # claim: it has neither its address nor its key (tools/site_lane.sh keeps them), and its batches, leases, sample and stop
 # are all one server's. Any other answer (a verdict, a timeout, another fault) starts the count again: the sync moved. A
 # file in flight is waited for (05:54 that day: the first accept came 325 s after the first "behind", for a file sent 46 s
-# before, and that claim landed 25 files)
+# before, and that claim landed 25 files). 600 is the value to start with: in the seven such stretches of 27-28 Dec's
+# logs the first other answer came after 325, 345, 456, 657, 1248 and 1489 s, and once not within 1492 s
+# Each claim that gives its files back so writes, as one more line of $SITE_AX_STOP_FILE.behind, the time until which the
+# lane claims nothing (as long again as the seconds set); one that had another answer and gave nothing back so takes the
+# file away: tools/site_lane.sh ax_behind
 r_behind_seen() {
   (( r_behind )) || return 0
   if [[ $1 != accepted && $1 != rejected && $2 == "server: main checkout is behind oma_commit"* ]]; then
     r_bh_last=$(date +%s); (( r_bh_at )) || r_bh_at=$r_bh_last
-  else r_bh_at=0; r_bh_try=0; fi
+  else r_bh_at=0; r_bh_try=0; r_bh_other=1; fi
 }
 # r_verdict <index>: the server's result ($BC/v.<index>.json) as this claim's verdict (or LOCAL: checked here).
 # Return 4 if coalescing interrupted processing: r_result leaves it pending for the next poll.
@@ -1507,7 +1511,8 @@ remote_checks() {
     bhx=0
     if (( r_bh_at && n == 0 && now - r_bh_at >= r_behind )); then
       if (( r_bh_try && r_bh_last >= r_bh_try )); then
-        why=behind; r_backoff=1
+        why=behind
+        [[ -z ${SITE_AX_STOP_FILE:-} ]] || echo "$(( now + r_behind ))" >> "$SITE_AX_STOP_FILE.behind" || log "the lane could not be told to wait ($SITE_AX_STOP_FILE.behind)"
         log "the new checking server has answered only \"main checkout is behind\" since $(date -u -d "@$r_bh_at" +%H:%M:%S) ($(( now - r_bh_at ))s, SITE_AX_BEHIND_FALLBACK $r_behind): the files it has not checked go back to the queue, no attempt counted, their place kept, with no verdict of that server"; break
       fi
       r_bh_try=$now; bhx=1
@@ -1588,6 +1593,7 @@ remote_checks() {
     if (( n > 0 )); then r_poll; else r_nap; fi
   done
   r_until=0
+  if (( r_behind && r_bh_other )) && [[ $why != behind && -n ${SITE_AX_STOP_FILE:-} ]]; then rm -f "$SITE_AX_STOP_FILE.behind"; fi
   # The files left undecided, routed before r_settle, so that their dependents follow them (checked here with a
   # prerequisite checked here; back with a prerequisite that went back; rejected with a rejected one):
   #   sent, no verdict    check: checked here (not at the deadline, not once the landing stopped); land: the server

@@ -43,7 +43,7 @@ CASE_SECONDS="107:12 107b:4 107c:4 1:3 2:15 3:4 4:5 5:22 6:40 6g:240 7:3 8:2 7b:
 45:51 46:7 47:43 48:2 49:5 50:76 51:9 52:10 53:17 54:9 55:21 56:66 57:2 58:16 59:13 60:8 61:3 62:17 63:15 64:13 65:21
 66:1 67:9 68:12 69:3 71:61 72:6 73:5 74:4 75:2 76:5 77:8 78:3 79:1 80:3 71b:172 71c:71 70:5 81:11 82:6 83:31 84:3
 85:64 86:83 87:3 88:73 89:30 90:80 91:55 92:8 93:10 94:15 95:2 96:12 97:2 98:20 99:30 99e:40 100:20 101:20 102:5 103:30 103b:25 103c:20 103d:12 103e:2 103f:40 103g:3 103h:3 105:60 106:15 108:65 108d:70 108e:65
-109:45 109b:35 109c:100"
+109:45 109b:35 109c:100 109d:75"
 # The case ids, from this file's own guards (a guard that is not `if want <id>; then` at a line's start is no case)
 ALLCASES=" $(awk '/^if want [^;[:space:]]+; then/ { c = $3; sub(/;$/, "", c); printf "%s ", c }' "$0") "
 [[ $ALLCASES =~ [^[:space:]] ]] || { echo "no cases found in $0" >&2; exit 2; }
@@ -3359,6 +3359,28 @@ SITE_AX_BEHIND_FALLBACK=1 SITE_REMOTE_ACCEPT=land SITE_REMOTE_SYNC_SECONDS=5 SIT
 setup; echo "1323 proofs/s2.lean alice syncbusy-s2" | claim
 SITE_AX_BEHIND_FALLBACK=1 SITE_AX_LAND=1 SITE_REMOTE_CHECK_ONLY=1 SITE_REMOTE_SYNC_SECONDS=5 SITE_REMOTE_SYNC_TRIES=2 run || fail "109c, check mode: exit $RC"
 [[ $(bhsaid) == 0 && $(posts) == 3 && $(local_checks) == 1 && $(reported 1323) == landed* ]] || fail "109c, check mode: $(posts) POSTs, $(reported 1323)"
+
+fi
+# 109d. What the claim tells the lane (tools/site_lane.sh ax_behind, tests/test_site_lane.sh 3f2): one more line of
+# $SITE_AX_STOP_FILE.behind for each claim that gives its files back so, one that landed a file too, the time until which
+# nothing is claimed; a claim that ended otherwise, with another answer, takes the file away; off: no file
+if want 109d; then
+export SITE_AX_STOP_FILE="$fx/ax-lane"; rm -f "$fx"/ax-lane*
+bhlines() { local n=0; [[ ! -e $SITE_AX_STOP_FILE.behind ]] || n=$(wc -l < "$SITE_AX_STOP_FILE.behind"); echo "$n"; }
+setup; echo "1331 proofs/s2.lean alice syncbusy-s2" | claim
+SITE_AX_BEHIND_FALLBACK=6 bhrun || fail "109d: exit $RC"
+w=$(( $(tail -n 1 "$SITE_AX_STOP_FILE.behind" 2>/dev/null || echo 0) - $(date +%s) ))
+[[ $(bhlines) == 1 ]] && (( w > 0 && w <= 6 )) || fail "109d: $(bhlines) lines, the last ${w}s from now"
+setup; printf '%s\n' "1332 statements/b1.lean alice fine-b1" "1333 proofs/s2.lean bob syncbusy-s2" | claim
+SAMPLE=1 SITE_AX_BEHIND_FALLBACK=6 bhrun || fail "109d, one landed: exit $RC"
+[[ $(reported 1332) == landed* && $(reported 1333) == "$bhback"* && $(bhlines) == 2 ]] || fail "109d, one landed: $(reported 1332), $(reported 1333), $(bhlines) lines"
+setup; echo "1334 proofs/s2.lean alice syncbusyonce-s2" | claim
+SITE_AX_BEHIND_FALLBACK=60 bhrun || fail "109d, another answer: exit $RC"
+[[ $(reported 1334) == landed* && $(bhlines) == 0 ]] || fail "109d, another answer: $(reported 1334), $(bhlines) lines"
+setup; echo "1335 proofs/s2.lean alice syncbusy-s2" | claim
+SITE_REMOTE_SYNC_TRIES=1 bhrun
+[[ $(bhlines) == 0 && $(bhsaid) == 0 ]] || fail "109d, off: $(bhlines) lines"
+unset SITE_AX_STOP_FILE
 
 fi
 case_done
