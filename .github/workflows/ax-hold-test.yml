@@ -1,0 +1,33 @@
+# A one-off test on a side branch: why does the job's token not get the second server's hold (.github/site-ax-stop.sh)?
+# It uses a tag name of its own (oma-ax-test/...) and takes it away again. Never on main.
+name: ax-hold-test
+on:
+  push:
+    branches: [claude/ax-hold-test]
+permissions:
+  contents: write
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      R: repos/${{ github.repository }}
+    steps:
+      - name: Make a tag on several commits, say what GitHub answers, take it away
+        shell: bash
+        run: |
+          tip=$(gh api "$R/git/ref/heads/main" --jq .object.sha)
+          echo "main $tip, this commit $GITHUB_SHA"
+          gh api "$R/contents/.github?ref=main" --jq length
+          gh api rate_limit --jq '.resources.core'
+          k=0
+          for at in "$tip" fea57146e "$GITHUB_SHA" 21126e281; do
+            k=$((k + 1)); full=$(gh api "$R/commits/$at" --jq .sha); t="oma-ax-test/$GITHUB_RUN_ID-$k"
+            echo "== $k on $full"
+            s=$(gh api "$R/git/tags" -f tag="$t" -f object="$full" -f type=commit -f message="A test, deleted at once." --jq .sha 2>&1); echo "tag object: $s"
+            [[ $s =~ ^[0-9a-f]{40}$ ]] || continue
+            gh api "$R/git/refs" -f ref="refs/tags/$t" -f sha="$s" --jq .ref 2>&1 | head -c 600; echo
+            gh api -X DELETE "$R/git/refs/tags/$t" 2>&1 | head -c 200; echo
+            sleep 3
+          done
