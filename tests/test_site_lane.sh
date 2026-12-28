@@ -547,6 +547,9 @@ fallback = on[:-3] + " && steps.co3.outcome != 'failure' && steps.stagger.output
 missed = fallback[:-3] + " && (steps.mirror.outcome != 'success' || steps.mirror.outputs.ok != '1') }}"
 assert [s["if"] for s in mirror] == [on, fallback, missed, missed[:-3] + " && steps.mirror_cache.outputs.cache-matched-key != '' }}"], [s["if"] for s in mirror]
 ids = [s.get("id") for s in job["steps"]]
+# (between tries 2 and 3, the loop's checking jobs alone: tests/test_batch_shards.sh runs it; left out below)
+assert ids.index("co2") < ids.index("co_again") < ids.index("co3") and "!inputs.lane && " in job["steps"][ids.index("co_again")]["if"]
+job["steps"] = [s for s in job["steps"] if s.get("id") != "co_again"]; ids.remove("co_again")
 assert ids.index("mirror_boot") == 6 and ids.index("co1") < ids.index("ws_art") < ids.index("ws_left") < ids.index("ws_reuse") < ids.index("mirror")
 assert all(s["continue-on-error"] is True and s["timeout-minutes"] <= 25 for s in mirror[1:]), mirror[1:]
 recovery_ids = ("co_mirror", "co_cache", "co_cache_use", "co_ready")
@@ -569,6 +572,9 @@ assert steps["Stagger the checkout"]["if"] == "${{ !inputs.pr && !inputs.dry_run
 assert job["steps"][6]["env"] == {"GIT_HTTP_MAX_RETRIES": "3", "GIT_HTTP_RETRY_AFTER": "60", "GIT_HTTP_MAX_RETRY_TIME": "300"}, job["steps"][6]
 # A refused checkout is done again after a pause, twice; OFF still fails on the third failure.
 co = job["steps"][6:11]
+# (the third try and its pause: only if the loop's own tries, co_again, did not go through either)
+assert all(" && steps.co_again.outputs.ok != '1' }}" in c["if"] for c in co[3:]), co
+co = co[:3] + [{**c, "if": c["if"].replace(" && steps.co_again.outputs.ok != '1'", "")} for c in co[3:]]
 assert names[7:11] == ["Main could not be read, wait before try 2", "actions/checkout@v4", "Main could not be read, wait before try 3", "actions/checkout@v4"], names
 assert [c.get("id") for c in co] == ["co1", None, "co2", None, "co3"] and [c.get("continue-on-error") for c in co] == [True, None, True, None, "${{ env.OMA_MIRROR_URL != '' }}"], co
 assert "if" not in co[0], co[0]   # checkout supplies main_clone.sh in both modes
@@ -624,7 +630,7 @@ assert axs["env"] == {"GH_TOKEN": "${{ github.token }}", "AX_LANE": "${{ vars.SI
 assert not any("ax_lane" in ([j["needs"]] if isinstance(j.get("needs"), str) else j.get("needs", [])) or "needs.ax_lane" in json.dumps(j) for j in w["jobs"].values())
 assert [n for n, j in w["jobs"].items() if "always()" in str(j.get("if")) or "failure()" in str(j.get("if"))] == ["setup_retry", "site_final"] and w["jobs"]["setup_retry"]["needs"] == "batch"
 run = work["run"]
-assert run.index("CREDIT_ONLY == 1") < run.index("$SHARD == site-*") < run.index("BATCH_SHARDS=6"), run
+assert run.index("CREDIT_ONLY == 1") < run.index("$SHARD == site-*") < run.index("BATCH_SHARDS=${{ strategy.job-total }}"), run
 assert 'SITE_LANE_MINUTES=200 SITE_LANE_SECONDS=$lane_s SITE_LANE_END_FILE="$RUNNER_TEMP/lane-end" bash tools/site_lane.sh' in run
 # the loop's start spread out: after the work directory and the sandbox (the restarts' budget counts from the job's
 # start), before the first read of GitHub (the pinned formal-conjectures, the clone of main); a maintainer's run does not
@@ -633,7 +639,7 @@ stagger = steps["Stagger the loop's start"]
 assert names.index("Sandbox (bubblewrap)") < names.index("Stagger the loop's start") < names.index("Pinned formal-conjectures") < names.index("Main with history, for the checks and the batch commit"), names
 assert stagger["if"] == "${{ !inputs.pr && !inputs.dry_run && !inputs.credit_only && !inputs.site_release }}", stagger
 assert stagger["env"]["SHARD"] == "${{ matrix.shard }}" and stagger["timeout-minutes"] <= 50, stagger
-assert "BATCH_LOOP_MINUTES=$(( 200 - (${LOOP_START_DELAY:-0} + 59) / 60 )) BATCH_SHARDS=6" in run, run
+assert "BATCH_LOOP_MINUTES=$(( 200 - (${LOOP_START_DELAY:-0} + 59) / 60 )) BATCH_SHARDS=${{ strategy.job-total }}" in run, run
 nxt, again = steps["Start the next loop"], steps["Start this lane again"]
 assert "!inputs.lane && !startsWith(format('{0}', matrix.shard), 'site-')" in nxt["if"]
 assert "inputs.lane && startsWith(format('{0}', matrix.shard), 'site-')" in again["if"] and "!cancelled()" in again["if"]

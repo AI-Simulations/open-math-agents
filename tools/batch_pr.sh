@@ -936,7 +936,8 @@ if (( ! TOO_MANY && ! CREDIT_ONLY && ! SAVED )); then
     (( ${#todo[@]} )) || continue
     # The checker reads main from $WS (its HEAD and its tools, data, reductions, statements): main plus this batch so far.
     want=(); for i in "${todo[@]}"; do want+=("${PATHS[$i]}"); done
-    lane_checkout "$TIP" "$START" "${want[@]}" || die "cannot check out $TIP in $WS"
+    # (BATCH_CHECKOUT_SECONDS, batch-pr.yml's loop: its limit in all, tools/lane_rest.sh; unset or 0: none, as before)
+    LANE_CHECKOUT_LIMIT=${BATCH_CHECKOUT_SECONDS:-0} lane_checkout "$TIP" "$START" "${want[@]}" || die "cannot check out $TIP in $WS"
     log "$kind: ${#todo[@]} files on $TIP"
     running=0
     for i in "${todo[@]}"; do

@@ -454,7 +454,7 @@ jobs:
           python3 -I -B tests/test_mirror_requeue.py
           python3 -I -B tests/test_accept_lane_final.py
       - name: When each site lane ends (batch-pr.yml, SITE_LANE_STAGGER)
-        run: bash tests/test_lane_stagger.sh
+        run: bash tests/test_lane_stagger.sh && bash tests/test_batch_shards.sh
   batch_lanes:
     # (apart from batch since 27 Dec: together they reached the 30 minutes)
     needs: [source, batch_scope]

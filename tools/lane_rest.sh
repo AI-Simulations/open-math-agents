@@ -50,6 +50,12 @@ lane_git() {  # $1 seconds, then git's arguments: one read; a refusal is noted
   if (( rc )); then
     grep -v '^[[:space:]]*$' "$err" | head -n 4 >&2
     if grep -qE 'error: 429|HTTP 429|rate-limited' "$err"; then date +%s > "$LANE_NOTES/git-refused"; fi
+    # (LANE_GIT_ERR, a file: the error kept for git_wait, what GitHub asks for; "rate limited by" is how git 2.54 and later
+    # says a 429 to one try, GIT_HTTP_MAX_RETRIES=1, which goes with it)
+    if [[ -n ${LANE_GIT_ERR:-} ]]; then
+      cp -- "$err" "$LANE_GIT_ERR" 2>/dev/null || true
+      if grep -q 'rate limited by' "$err"; then date +%s > "$LANE_NOTES/git-refused"; fi
+    fi
   fi
   rm -f -- "$err"; return "$rc"
 }
@@ -153,12 +159,44 @@ lane_blobs() {
 # lane_checkout <commit> <main> [paths]: the work tree at <commit>, main with some files of the batch. Its files that are not
 # here are asked for first, in one read, with main's own version of <paths> (a shorter proof is compared with it).
 # The checkout itself reads nothing; only when that fails does it ask Git.
+# LANE_CHECKOUT_LIMIT (seconds in all; tools/batch_pr.sh, the [batch] loop alone; unset, 0 or no number: as before): 28 Dec,
+# two loop runs: seven batches held their job 34 to 44 minutes here after GitHub refused the one read. Every read here has its
+# own limit; the checkout without a read, over files known to be missing, had none, and it was that one that took the
+# time. So with a limit: the one read is asked again, as far apart as GitHub asks (tools/batch_lib.sh git_wait), the checkout
+# without a read is made only when every file is here, and each has a limit. Not done in time: 1, the batch stays open for a
+# later pass.
+_lane_co() {  # $1 seconds, $2 the commit: a checkout stopped by force leaves its lock, which would refuse every later one
+  local rc=0
+  timeout -k 5 "$1" git -C "$WS" checkout -q -f --detach "$2" || rc=$?
+  (( rc != 137 )) || rm -f -- "$(git -C "$WS" rev-parse --absolute-git-dir)/index.lock"
+  return "$rc"
+}
+_lane_checkout_within() {  # $1 seconds in all, $2 the commit, $3 the files (lane_blobs' rows)
+  local end=$(( $(date +%s) + $1 )) to=$2 rows=$3 left ask cap n=0 w here=0 err=$LANE_NOTES/checkout-err
+  ask=$(( end - ($1 >= 600 ? 300 : $1 / 2) ))   # (the reads' own end: the rest is the checkout's)
+  while :; do
+    left=$(( ask - $(date +%s) )); (( left > 0 )) || break
+    cap=${LANE_GIT_SECONDS:-300}; (( cap <= left )) || cap=$left
+    : > "$err"
+    if LANE_GIT_ERR=$err GIT_HTTP_MAX_RETRIES=1 LANE_GIT_SECONDS=$cap lane_blobs <<< "$rows"; then here=1; break; fi
+    _map_throttled "$err" || break   # (not a refusal: no wait, the checkout that may read, as before)
+    n=$(( n + 1 ))
+    w=$(git_wait "$n" "$err" "${LANE_CHECKOUT_PAUSE:-60}" "$ask") || break
+    echo "$(date -u +%H:%M:%S) main's files for the work tree not read (try $n); next try in ${w}s" >&2
+    sleep "$w"
+  done
+  cap=${LANE_GIT_SECONDS:-300}
+  if (( here )); then
+    left=$(( end - $(date +%s) )); (( left <= cap )) || left=$cap; (( left >= 30 )) || left=30
+    GIT_NO_LAZY_FETCH=1 _lane_co "$left" "$to" 2>/dev/null && return 0
+  fi
+  left=$(( end - $(date +%s) )); (( left <= cap )) || left=$cap; (( left >= 30 )) || left=30
+  _lane_co "$left" "$to"
+}
 lane_checkout() {
   local to=$1 main=$2 dirs at; shift 2
   at=$main; [[ $main != "${LANE_START:-}" ]] || at=${LANE_MAIN:-$main}   # (the commit that GitHub has)
-  if lane_rest_on; then
-    dirs=$(git -C "$WS" sparse-checkout list 2>/dev/null) || dirs=""
-    {
+  _lane_wants() {
       (( $# == 0 )) || GIT_NO_LAZY_FETCH=1 git -C "$WS" --literal-pathspecs -c core.quotePath=false ls-tree "$main" -- "$@" 2>/dev/null |
         awk -F'\t' -v main="$at" '{ split($1, m, " "); if (m[2] == "blob") print m[3] "\t" main "\t" $2 }'
       GIT_NO_LAZY_FETCH=1 git -C "$WS" -c core.quotePath=false diff-tree -r --no-renames HEAD "$to" 2>/dev/null |
@@ -166,7 +204,13 @@ lane_checkout() {
         BEGIN { k = split(dirs, d, "\n"); for (i = 1; i <= k; i++) if (d[i] != "") { in_[d[i]] = 1; some = 1 } }
         { split($1, m, " "); top = $2; if (!sub(/\/.*/, "", top)) top = ""
           if (m[4] !~ /^0+$/ && (!some || top == "" || (top in in_))) print m[4] "\t" main "\t" $2 }'
-    } | lane_blobs || true
+  }
+  if lane_rest_on; then
+    dirs=$(git -C "$WS" sparse-checkout list 2>/dev/null) || dirs=""
+    if [[ ${LANE_CHECKOUT_LIMIT:-} =~ ^[1-9][0-9]{0,4}$ ]] && declare -F git_wait > /dev/null && lane_notes; then
+      _lane_checkout_within "$LANE_CHECKOUT_LIMIT" "$to" "$(_lane_wants "$@")"; return
+    fi
+    _lane_wants "$@" | lane_blobs || true
     GIT_NO_LAZY_FETCH=1 git -C "$WS" checkout -q -f --detach "$to" 2>/dev/null && return 0
     timeout -k 5 "${LANE_GIT_SECONDS:-300}" git -C "$WS" checkout -q -f --detach "$to"; return
   fi

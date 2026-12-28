@@ -85,8 +85,12 @@ jobs:
       fail-fast: false
       matrix:   # the loop: 6 jobs, each its share of the open batches; a site lane's run: that lane ("site-<n>": claims
                 # from the site's queue back to back while it is long, tools/site_lane.sh); a maintainer's pull request,
-                # dry run, credit or site release: 1
-        shard: ${{ fromJSON(inputs.lane && format('[{0}]', toJSON(inputs.lane)) || (inputs.pr || inputs.dry_run || inputs.credit_only || inputs.site_release) && '[0]' || '[0, 1, 2, 3, 4, 5]') }}
+                # dry run, credit or site release: 1.
+                # The loop's number of jobs: the repository variable BATCH_PR_SHARDS, 7 to 12 (anything else, or unset: 6),
+                # read here alone, once, when the run starts. Everything else follows the run's own number (strategy.job-total),
+                # so a change of the variable takes effect with the next run and never moves a request within one; the loop's
+                # runs never overlap (the group above)
+        shard: ${{ fromJSON(inputs.lane && format('[{0}]', toJSON(inputs.lane)) || (inputs.pr || inputs.dry_run || inputs.credit_only || inputs.site_release) && '[0]' || vars.BATCH_PR_SHARDS == '7' && '[0, 1, 2, 3, 4, 5, 6]' || vars.BATCH_PR_SHARDS == '8' && '[0, 1, 2, 3, 4, 5, 6, 7]' || vars.BATCH_PR_SHARDS == '9' && '[0, 1, 2, 3, 4, 5, 6, 7, 8]' || vars.BATCH_PR_SHARDS == '10' && '[0, 1, 2, 3, 4, 5, 6, 7, 8, 9]' || vars.BATCH_PR_SHARDS == '11' && '[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]' || vars.BATCH_PR_SHARDS == '12' && '[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]' || '[0, 1, 2, 3, 4, 5]') }}
     timeout-minutes: 300
     env:
       # Temporary hold only. This contains no keys or verdicts.
@@ -279,6 +283,7 @@ jobs:
           case $SHARD in
             [0-5]) d=$(( SHARD * 25 )) ;;
             site-[0-6]) d=$(( (6 + ${SHARD#site-}) * 25 )) ;;
+            [6-9]|1[01]) d=$(( (SHARD + 7) * 25 )) ;;   # (BATCH_PR_SHARDS over 6: after the lanes' slots, which stay theirs)
             *) d=0 ;;
           esac
           echo "LOOP_START_DELAY=$d" >> "$GITHUB_ENV"
@@ -693,12 +698,52 @@ jobs:
             tools
             data
             .github
+      - name: Main could not be read twice, the loop's job goes on asking
+        # (28 Dec: two of the loop's shards were gone within 12 minutes, their three checkouts all refused with an HTTP 429
+        # within 7. The loop's checking jobs alone: up to 8 more tries within 40 minutes, 60 to 90 s, 120 to 180, then 240 to
+        # 360 apart, or what GitHub asks for (its Retry-After, which git 2.54 and later says) when that is longer. The time
+        # it takes shortens the loop, LOOP_START_DELAY. None goes through: try 3 below is the last, as before. A site
+        # lane, a maintainer's run, or the mirror configured: skipped, nothing changes)
+        id: co_again
+        if: ${{ steps.co2.outcome == 'failure' && env.OMA_MIRROR_URL == '' && !inputs.lane && !inputs.pr && !inputs.dry_run && !inputs.credit_only && !inputs.site_release }}
+        continue-on-error: true
+        timeout-minutes: 47
+        env:
+          URL: https://github.com/${{ github.repository }}
+        run: |
+          began=$(date +%s); end=$(( began + 2400 )); err=$RUNNER_TEMP/co-again.err; new=$RUNNER_TEMP/oma-co-again; ok=0; w=60; : > "$err"
+          for t in 1 2 3 4 5 6 7 8; do
+            p=$(( w + RANDOM % (w / 2 + 1) )); w=$(( w < 120 ? 120 : 240 ))
+            ask=$(sed -nE 's/.*(try again in|[Rr]etry-[Aa]fter:?) ([0-9]{1,6})([^0-9].*)?$/\2/p' "$err" | sort -n | tail -n 1); ask=$(( 10#${ask:-0} ))
+            (( ask <= p )) || p=$(( ask + RANDOM % 30 ))
+            (( $(date +%s) + p + 60 <= end )) || { echo "no time left for another try"; break; }
+            echo "main's tools: next try in ${p}s"; sleep "$p"
+            left=$(( end - $(date +%s) )); (( left <= 300 )) || left=300
+            rm -rf -- "$new"
+            if git init -q -b main "$new" && git -C "$new" remote add origin "$URL" &&
+               git -C "$new" config remote.origin.promisor true && git -C "$new" config remote.origin.partialclonefilter blob:none &&
+               git -C "$new" sparse-checkout set tools data .github &&
+               GIT_TERMINAL_PROMPT=0 GIT_HTTP_MAX_RETRIES=1 timeout -k 10 "$left" git -C "$new" fetch -q --depth 1 --no-tags --filter=blob:none origin +refs/heads/main:refs/remotes/origin/main 2> "$err" &&
+               GIT_TERMINAL_PROMPT=0 GIT_HTTP_MAX_RETRIES=1 timeout -k 10 "$left" git -C "$new" checkout -q -f -B main refs/remotes/origin/main 2> "$err" &&
+               [[ -s $new/tools/batch_lib.sh && -d $new/data && -d $new/.github ]]; then ok=1; break; fi
+            head -n 4 "$err" >&2
+            echo "::warning title=batch-pr::main's tools could not be read (the loop's try $t of 8)"
+          done
+          if (( ok )); then
+            # (as the recovery below: a failed checkout leaves a .git and partial files)
+            shopt -s dotglob nullglob
+            rm -rf -- "${GITHUB_WORKSPACE:?}/"*
+            mv -- "$new"/* "$GITHUB_WORKSPACE/"
+            echo "ok=1" >> "$GITHUB_OUTPUT"
+            echo "main's tools read on try $t"
+          fi
+          echo "LOOP_START_DELAY=$(( ${LOOP_START_DELAY:-0} + $(date +%s) - began ))" >> "$GITHUB_ENV"
       - name: Main could not be read, wait before try 3
-        if: ${{ steps.co2.outcome == 'failure' }}
+        if: ${{ steps.co2.outcome == 'failure' && steps.co_again.outputs.ok != '1' }}
         run: d=$(( 180 + RANDOM % 120 )); echo "::warning title=batch-pr::the checkout of main failed; try 3 in $d s"; sleep "$d"
       - uses: actions/checkout@v4
         id: co3
-        if: ${{ steps.co2.outcome == 'failure' }}
+        if: ${{ steps.co2.outcome == 'failure' && steps.co_again.outputs.ok != '1' }}
         continue-on-error: ${{ env.OMA_MIRROR_URL != '' }}
         env:
           GIT_HTTP_MAX_RETRIES: '3'
@@ -826,7 +871,9 @@ jobs:
           [[ $STEP =~ ^[0-9]{1,3}$ ]] && STEP=$(( 10#$STEP )) || STEP=60
           (( STEP <= 120 )) || STEP=120
           case $SHARD in
-            [0-9]) d=$(( SHARD * STEP )) ;;
+            [0-5]) d=$(( SHARD * STEP )) ;;
+            # (BATCH_PR_SHARDS over 6: half a step apart after shard 5, and never over 11 minutes, this step's limit being 12)
+            [6-9]|1[01]) x=$(( (660 - 5 * STEP) / 6 )); (( x <= STEP / 2 )) || x=$(( STEP / 2 )); d=$(( 5 * STEP + (SHARD - 5) * x )) ;;
             site-[0-6]) if (( STEP == 0 )); then d=0; else d=$(( (${SHARD#site-} * 8 - $(date +%s) % 60 + 60) % 60 )); fi ;;
             *) d=0 ;;
           esac
@@ -835,11 +882,22 @@ jobs:
       - name: Pinned formal-conjectures
         id: fc
         if: ${{ steps.nolocal.outputs.nolocal != '1' && steps.stagger.outputs.past != '1' }}
+        env:
+          LOOP_JOB: ${{ !inputs.lane && !inputs.pr && !inputs.dry_run && !inputs.credit_only && !inputs.site_release && '1' || '' }}   # (the loop's checking jobs: a refused fetch is asked again, below)
         run: |
           C=$(python3 -I -c 'import json;print(json.load(open("data/catalog.json"))["meta"]["upstreamCommit"])')
           echo "commit=$C" >> "$GITHUB_OUTPUT"
           git init -q "$OMA_FC" && cd "$OMA_FC"
           git remote add origin https://github.com/google-deepmind/formal-conjectures
+          if [[ $LOOP_JOB == 1 ]]; then
+            source "$GITHUB_WORKSPACE/tools/batch_lib.sh"
+            err=$(mktemp); end=$(( $(date +%s) + 1200 )); t=1
+            until git_told "$err" timeout -k 10 300 git fetch -q --depth 1 origin "$C"; do
+              pause=$(git_wait "$t" "$err" 60 "$end") || { echo "::error title=batch-pr::formal-conjectures could not be fetched ($t tries)"; exit 1; }
+              echo "formal-conjectures not fetched (try $t); next try in ${pause}s"; sleep "$pause"; t=$(( t + 1 ))
+            done
+            git checkout -q FETCH_HEAD; exit
+          fi
           git fetch -q --depth 1 origin "$C" && git checkout -q FETCH_HEAD
       - uses: actions/cache/restore@v4
         if: ${{ steps.nolocal.outputs.nolocal != '1' && steps.stagger.outputs.past != '1' }}
@@ -970,6 +1028,7 @@ jobs:
           REUSED: ${{ (steps.co_mirror.outcome == 'success' && steps.co_mirror.outputs.ok) || steps.co_cache_use.outputs.ws_ok || (steps.mirror.outcome == 'success' && steps.mirror.outputs.ok) || steps.mirror_cache_use.outputs.ws_ok || steps.ws_reuse.outputs.ok }}
           SHARD: ${{ matrix.shard }}
           STEP: ${{ vars.BATCH_STAGGER_SECONDS || '60' }}
+          LOOP_JOB: ${{ !inputs.lane && !inputs.pr && !inputs.dry_run && !inputs.credit_only && !inputs.site_release && '1' || '' }}
         run: |
           if [[ $REUSED != 1 ]]; then
             [[ $STEP =~ ^[0-9]{1,3}$ ]] && STEP=$(( 10#$STEP )) || STEP=60
@@ -985,8 +1044,16 @@ jobs:
             # shard was gone. Four tries, within this step's 45 minutes: 60 to 90 s, 120 to 180, then 240 to 360 apart, or
             # what GitHub asks for: tools/batch_lib.sh git_wait)
             source tools/batch_lib.sh
-            end=$(( SECONDS + 2580 )); err=$(mktemp); ok=0
-            for t in 1 2 3 4; do
+            end=$(( SECONDS + 2580 )); err=$(mktemp); ok=0; tries=4
+            # (28 Dec, run 52205617549: shard 1's four tries, two refused, one cut at 30 min with nothing received, one
+            # refused: its fifth of the open batches unchecked for the whole run. The loop's checking jobs: up to 8 tries, until
+            # 95 minutes after the job's start or 75 minutes in this step, whichever is first, never less than the time above)
+            if [[ $LOOP_JOB == 1 ]]; then
+              js=$(cat "$RUNNER_TEMP/job-start" 2>/dev/null) && [[ $js =~ ^[0-9]+$ ]] || js=$(date +%s)
+              tries=8; more=$(( js + 5700 - $(date +%s) )); (( more <= 4500 )) || more=4500
+              (( more <= 2580 )) || end=$(( SECONDS + more ))
+            fi
+            for (( t = 1; t <= tries; t++ )); do
               left=$(( end - SECONDS )); (( left > 60 )) || break
               rm -rf "$WS"
               began=$SECONDS
@@ -994,11 +1061,17 @@ jobs:
               bytes=$(du -sk "$WS/.git" 2>/dev/null | awk '{print $1 * 1024}') || bytes=0
               echo "oma-source=github-clone result=$ok bytes=${bytes:-0} seconds=$(( SECONDS - began )) byte_kind=object-disk-size"
               (( ok )) && break
-              echo "::warning title=batch-pr::the clone of main failed or took over 30 min (try $t of 4)"
-              (( t < 4 )) && pause=$(git_wait "$t" "$err" 60 "$(( $(date +%s) + end - SECONDS - 60 ))") || break
+              echo "::warning title=batch-pr::the clone of main failed or took over 30 min (try $t of $tries)"
+              (( t < tries )) && pause=$(git_wait "$t" "$err" 60 "$(( $(date +%s) + end - SECONDS - 60 ))") || break
               echo "next try in ${pause}s"; sleep "$pause"
             done
             (( ok )) || { echo "::error title=batch-pr::main could not be cloned"; exit 1; }
+            # (the loop's: past 20 minutes of set-up, the loop is shorter by what is over, its waits above counted once: it
+            # ends in time for its last checks (70 minutes) and reports within the job's 300)
+            if [[ $LOOP_JOB == 1 ]]; then
+              over=$(( $(date +%s) - js - 1200 - ${LOOP_START_DELAY:-0} ))
+              (( over <= 0 )) || echo "LOOP_START_DELAY=$(( ${LOOP_START_DELAY:-0} + over ))" >> "$GITHUB_ENV"
+            fi
           fi
       # (main's clone for the next jobs: the loop's shard 0 on main, and a site lane's run (18 Dec: the loop's run pending
       # behind another from 20:42Z, nothing saved, every lane cloning for 25-40 min), when today's key was not restored;
@@ -1112,10 +1185,23 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           LANES_REST: ${{ vars.LANES_REST || '1' }}
+          LOOP_JOB: ${{ !inputs.lane && !inputs.pr && !inputs.dry_run && !inputs.credit_only && !inputs.site_release && '1' || '' }}
         run: |
           git -C "$WS" sparse-checkout set tools data reductions statements .github
           ROOT=$PWD; source tools/batch_lib.sh; source tools/lane_rest.sh
           # (~93,000 files in one Git read; refused (HTTP 429), GitHub's archive of the commit: tools/lane_rest.sh lane_tree)
+          # (the loop's checking jobs: up to 8 tries that begin within 33 of this step's 45 minutes, apart as Git's other
+          # refused reads or as GitHub asks: git_wait)
+          if [[ $LOOP_JOB == 1 ]]; then
+            export GIT_HTTP_MAX_RETRIES=1 LANE_GIT_ERR; LANE_GIT_ERR=$(mktemp); end=$(( $(date +%s) + 1980 ))
+            for t in 1 2 3 4 5 6 7 8; do
+              : > "$LANE_GIT_ERR"
+              if lane_tree main; then exit 0; fi
+              (( t < 8 )) && pause=$(git_wait "$t" "$LANE_GIT_ERR" 60 "$end") || break
+              echo "main's files not fetched (try $t of 8); next try in ${pause}s"; sleep "$pause"
+            done
+            echo "::error title=batch-pr::main's work tree could not be checked out"; exit 1
+          fi
           for pause in 60 120 240 0; do
             if lane_tree main; then exit 0; fi
             (( pause == 0 )) || { echo "main's files not fetched; next try in about ${pause}s"; sleep "$(( pause + RANDOM % 30 ))"; }
@@ -1345,8 +1431,12 @@ jobs:
             # site lanes take the bulk of the site's queue, the shards what only they take (needsLocal files, a queue under
             # 500, the lanes down). 10 Dec: a shard's one claim of 100 files held 4 of the 6 shards for 80-231 minutes
             # each (42% of their time), checking no [batch] meanwhile
+            # (a loop of more than 6 jobs, BATCH_PR_SHARDS: the re-check outboxes of its shards 6 and up are pulled too)
+            for (( k = 6; k < ${{ strategy.job-total }}; k++ )); do SITE_RECHECK_ARTIFACTS+=" oma-recheck-outbox-$k"; done
+            # (BATCH_CHECKOUT_SECONDS, repository variable: how long a batch's work tree may wait for main's files, seconds in
+            # all, 900; 0: no limit, as before: tools/lane_rest.sh lane_checkout)
             # (200 minutes less both checkout and loop staggers, rounding the deduction up)
-            BATCH_LOOP_MINUTES=$(( 200 - (${LOOP_START_DELAY:-0} + 59) / 60 )) BATCH_SHARDS=6 BATCH_SHARD=${{ matrix.shard }} SITE_CLAIMS_PER_PASS="$SHARD_SITE_CLAIMS" SITE_BATCH_MAX="$SHARD_SITE_MAX" SITE_DEADLINE_AFTER_LOOP="${SHARD_SITE_AFTER:-4200}" \
+            BATCH_LOOP_MINUTES=$(( 200 - (${LOOP_START_DELAY:-0} + 59) / 60 )) BATCH_SHARDS=${{ strategy.job-total }} BATCH_SHARD=${{ matrix.shard }} BATCH_CHECKOUT_SECONDS="${{ vars.BATCH_CHECKOUT_SECONDS || '900' }}" SITE_CLAIMS_PER_PASS="$SHARD_SITE_CLAIMS" SITE_BATCH_MAX="$SHARD_SITE_MAX" SITE_DEADLINE_AFTER_LOOP="${SHARD_SITE_AFTER:-4200}" \
               bash tools/batch_pr.sh --loop 2>&1 | tee batch-report.txt   # shard 0 also sweeps
           fi
       - name: Free the new checking server
@@ -1676,21 +1766,24 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          # All six batch jobs must be completed and explicitly report skipped work. Missing jobs/steps or an
+          # All the loop's batch jobs (six, or as many as BATCH_PR_SHARDS had made: 0 to the last with none missing, and as
+          # many jobs listed as the run has) must be completed and explicitly report skipped work. Missing jobs/steps or an
           # unreadable API response are not evidence of failed setup. A shard that reached work owns normal recovery.
           if ! jobs_json=$(timeout -k 10 90 gh api --paginate --slurp "repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/jobs?per_page=100"); then
             echo "could not inspect the batch jobs: no setup retry"; exit 0
           fi
           if ! eligible=$(jq -r '
-            [.[].jobs[] | select(.name | test("^batch \\([0-5]\\)$"))] |
-            if length == 6 and (map(.name) | unique | length) == 6 and
+            ([.[].jobs[]] | length) as $listed | (.[0].total_count // null) as $total |
+            [.[].jobs[] | select(.name | test("^batch \\([0-9]+\\)$"))] | length as $n |
+            if $n >= 6 and $n <= 12 and ($total == null and $n == 6 or $total == $listed) and
+              (map(.name) | sort) == ([range($n) | "batch (\(.))"] | sort) and
               all(.[]; .status == "completed" and
                 ([.steps[]? | select(.name == "Check and land the batch")] |
                   length == 1 and .[0].status == "completed" and .[0].conclusion == "skipped"))
             then "yes" else "no" end' <<< "$jobs_json"); then
             echo "could not inspect the batch jobs: no setup retry"; exit 0
           fi
-          if [[ $eligible != yes ]]; then echo "not all six shards skipped work: no setup retry"; exit 0; fi
+          if [[ $eligible != yes ]]; then echo "not all the loop's shards skipped work: no setup retry"; exit 0; fi
           echo "all shards failed before work: one setup retry in 600 s"
           sleep 600
           # Every page of every active state; site/gate lanes have their own concurrency groups. As in the normal
