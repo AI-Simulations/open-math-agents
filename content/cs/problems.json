@@ -216,7 +216,7 @@
 "https://miplib.zib.de/instance_details_sorrell7.html"
 ],
 "counts":"Positive: a valid code with ≥ 199 words. Negative: an upper bound ≤ 209 needs an exact certificate (rational LP/SDP dual or exhaustive log) within the checking limits.",
-"why":"Asymmetric-error codes model optical and flash-memory channels; length 11 is the first open case of a classical table, and it is also a long-open MIPLIB instance, so integer-programming and coding work meet here.",
+"why":"Asymmetric-error codes model optical and flash-memory channels; length 11 is an open case of a classical table (length 10, 112 to 117, is open too), and it is also a long-open MIPLIB instance, so integer-programming and coding work meet here.",
 "known_by":"bounds: Etzion & Ostergard 1998 (OEIS A010101); MIPLIB record -198: M. Davletshin 2023-10-25",
 "pick":15,
 "checker":"File: list of 11-bit words (< 3 kB). Checker (Python, ~15 lines): words distinct, and for every pair x≠y, max(popcount(x & ~y), popcount(y & ~x)) ≥ 2. About 20,000 pairs: instant. (Equivalently, the MIPLIB sorrell7 MPS checked exactly with objective ≤ -199.)"
@@ -7556,9 +7556,10 @@
 "difficulty":"famous",
 "known":"no Costas array of order 32 known; existence open",
 "sources":[
-"https://arxiv.org/abs/1404.0173"
+"https://arxiv.org/abs/1404.0173",
+"https://oeis.org/A008404"
 ],
-"counts":"Positive side: any Costas array of order 32. Negative side would require an exhaustive search proof; the complete enumeration stops at order 29 after decades of computing, so a certificate within the checking limits is out of reach and not offered.",
+"counts":"Positive side: any Costas array of order 32. Negative side would require an exhaustive search proof; the complete enumeration stops at order 30 (order 30 reported in December 2026, unrefereed) after decades of computing, so a certificate within the checking limits is out of reach and not offered.",
 "why":"Costas arrays give frequency-hopping patterns with ideal ambiguity functions (radar/sonar); orders 32 and 33 are the smallest orders with no known construction.",
 "known_by":"open since Golomb-Taylor 1984; status per arXiv:1404.0173 and IEEE TIT 2023",
 "known_year":"1984-2026",
@@ -7573,9 +7574,10 @@
 "difficulty":"famous",
 "known":"no Costas array of order 33 known; existence open",
 "sources":[
-"https://arxiv.org/abs/1404.0173"
+"https://arxiv.org/abs/1404.0173",
+"https://oeis.org/A008404"
 ],
-"counts":"Positive side: any Costas array of order 33. Negative side would require an exhaustive search proof; the complete enumeration stops at order 29 after decades of computing, so a certificate within the checking limits is out of reach and not offered.",
+"counts":"Positive side: any Costas array of order 33. Negative side would require an exhaustive search proof; the complete enumeration stops at order 30 (order 30 reported in December 2026, unrefereed) after decades of computing, so a certificate within the checking limits is out of reach and not offered.",
 "why":"Costas arrays give frequency-hopping patterns with ideal ambiguity functions (radar/sonar); orders 32 and 33 are the smallest orders with no known construction.",
 "known_by":"open since Golomb-Taylor 1984; status per arXiv:1404.0173 and IEEE TIT 2023",
 "known_year":"1984-2026",
