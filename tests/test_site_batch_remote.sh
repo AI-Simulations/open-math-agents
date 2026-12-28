@@ -42,7 +42,8 @@ CASE_SECONDS="107:12 107b:4 107c:4 1:3 2:15 3:4 4:5 5:22 6:40 6g:240 7:3 8:2 7b:
 24:10 25:2 26:77 27:7 28:10 29:10 30:2 31:2 32:4 33:3 34:2 35:2 36:11 37:43 38:3 39:11 40:12 41:111 42:3 43:4 44:2
 45:51 46:7 47:43 48:2 49:5 50:76 51:9 52:10 53:17 54:9 55:21 56:66 57:2 58:16 59:13 60:8 61:3 62:17 63:15 64:13 65:21
 66:1 67:9 68:12 69:3 71:61 72:6 73:5 74:4 75:2 76:5 77:8 78:3 79:1 80:3 71b:172 71c:71 70:5 81:11 82:6 83:31 84:3
-85:64 86:83 87:3 88:73 89:30 90:80 91:55 92:8 93:10 94:15 95:2 96:12 97:2 98:20 99:30 99e:40 100:20 101:20 102:5 103:30 103b:25 103c:20 103d:12 103e:2 103f:40 103g:3 103h:3 105:60 106:15 108:65 108d:70 108e:65"
+85:64 86:83 87:3 88:73 89:30 90:80 91:55 92:8 93:10 94:15 95:2 96:12 97:2 98:20 99:30 99e:40 100:20 101:20 102:5 103:30 103b:25 103c:20 103d:12 103e:2 103f:40 103g:3 103h:3 105:60 106:15 108:65 108d:70 108e:65
+109:45 109b:35 109c:100"
 # The case ids, from this file's own guards (a guard that is not `if want <id>; then` at a line's start is no case)
 ALLCASES=" $(awk '/^if want [^;[:space:]]+; then/ { c = $3; sub(/;$/, "", c); printf "%s ", c }' "$0") "
 [[ $ALLCASES =~ [^[:space:]] ]] || { echo "no cases found in $0" >&2; exit 2; }
@@ -3306,6 +3307,58 @@ sed -i '1s/$/ || true/' "$fx/k.sh"
 KGAP=2 krun || fail "108h: $(tail -5 "$fx/err")"
 [[ $(reported 1213) == landed* && $(reported 1213) == "$(reported 1214)" ]] && (( $(grep -c "refused (2 files, race)" "$fx/err") == 6 && $(plans) == 1 )) ||
   fail "108h: $(reported 1213), $(reported 1214), $(plans) plans, $(grep -c 'refused' "$fx/err") refused: $(kshow)"
+
+fi
+# 109. (28 Dec 07:08-07:33Z, run 52229335403: 34 rounds of one claim answered "main checkout is behind", none checked)
+# SITE_AX_BEHIND_FALLBACK=<seconds>, the new checking server's lane in land mode (SITE_AX_LAND=1): once it has answered
+# nothing else for that long, with nothing in flight and one last try of the files held, the claim gives them back,
+# keeping their place, however old; what it accepted lands, what is sampled is checked here
+bhrun() { SITE_AX_LAND=1 SITE_AX_SAMPLE=${SAMPLE:-100} SITE_REMOTE_ACCEPT=land SITE_REMOTE_FAULT=defer SITE_REMOTE_SYNC_SECONDS=${SYNC:-5} SITE_REMOTE_WAIT_MAX=${WMAX:-300} BATCH_WAVE_SECONDS=1 run; }
+bhsaid() { grep -c 'the new checking server has answered only "main checkout is behind" since' "$fx/err"; }
+bhback="defer the new checking server's main checkout stayed behind this claim's main (SITE_AX_BEHIND_FALLBACK, "
+if want 109; then
+setup; mkdir -p "$fx/repo/.github"; rm -f "$fx/axstop"; t0=$SECONDS
+printf '%s\n' "1301 statements/b1.lean alice fine-b1" "1302 statements/b2.lean bob syncbusy-b2" "1303/s1302 proofs/b2.lean bob p-b2" "1304 proofs/s2.lean carol syncbusy-s2" | claim; old 1304
+SAMPLE=1 SITE_AX_BEHIND_FALLBACK=12 bhrun || fail "109: exit $RC: $(tail -5 "$fx/err")"
+[[ $(reported 1301) == landed* ]] || fail "109: the accepted file: $(reported 1301)"
+[[ $(reported 1302) == "$bhback"* && $(reported 1304) == "$bhback"* ]] || fail "109: $(reported 1302) / $(reported 1304)"
+[[ $(reported 1303) == defer* && -z $(flags 1302)$(flags 1303)$(flags 1304) ]] || fail "109: $(reported 1303) [$(flags 1302) $(flags 1303) $(flags 1304)]"
+[[ $(bhsaid) == 1 && $(local_checks) == 1 && ! -e $fx/axstop ]] && ! grep -q DIFFERS "$fx/err" || fail "109: said $(bhsaid) times, checked here $(local_checks): $(grep "checking server" "$fx/err" | tail -5)"
+grep -q "statements/b1.lean (receipt 1301): there accepted, here accepted: same" "$fx/err" || fail "109: the sampled accept not compared"
+(( SECONDS - t0 < 60 )) || fail "109: $(( SECONDS - t0 )) s"
+# (nothing accepted: the claim ends at once all the same)
+setup; echo "1305 proofs/s2.lean alice syncbusy-s2" | claim
+SITE_AX_BEHIND_FALLBACK=6 bhrun || fail "109, alone: exit $RC"
+[[ $(reported 1305) == "$bhback"* && $(bhsaid) == 1 && $(site_commits) == 0 ]] || fail "109, alone: $(reported 1305)"
+# (the pause is 200 s: the last try comes when the time is over, not when the pause is; its accept keeps the claim going)
+setup; t0=$SECONDS; echo "1306 proofs/s2.lean alice syncbusyonce-s2" | claim
+SYNC=200 SITE_AX_BEHIND_FALLBACK=6 bhrun || fail "109, last try: exit $RC"
+[[ $(reported 1306) == landed* && $(bhsaid) == 0 && $(posts) == 2 ]] && (( SECONDS - t0 < 60 )) || fail "109, last try: $(reported 1306), $(posts) POSTs, $(( SECONDS - t0 )) s"
+
+fi
+# 109b. A file still being checked there is waited for (25 s, the time is 4 s), and lands
+if want 109b; then
+setup; echo 25 > "$MOCK_LF/delay"
+printf '%s\n' "1311 statements/b3.lean alice straggler-b3" "1312 proofs/s2.lean bob syncbusy-s2" | claim
+SITE_AX_BEHIND_FALLBACK=4 bhrun || fail "109b: exit $RC: $(tail -5 "$fx/err")"
+[[ $(reported 1311) == landed* && $(reported 1312) == defer* && -z $(flags 1312) ]] || fail "109b: $(reported 1311) / $(reported 1312)"
+! sed '/receipt 1311): checking server: accepted/,$d' "$fx/err" | grep -q "has answered only" || fail "109b: given back before the verdict of the file in flight"
+
+fi
+# 109c. Off: not set, not a whole number, not that lane (no SITE_AX_LAND), or check mode: as before, the files sent again
+# until SITE_REMOTE_SYNC_TRIES is used up
+if want 109c; then
+for v in "" 0 6x -6 1234567; do
+  setup; echo "1321 proofs/s2.lean alice syncbusy-s2" | claim
+  SITE_AX_BEHIND_FALLBACK=$v SITE_REMOTE_SYNC_TRIES=1 bhrun
+  [[ $(bhsaid) == 0 && $(posts) == 2 && $(reported 1321) == "defer the checking server did not run its check (server: main checkout is behind oma_commit"* ]] || fail "109c '$v': $(posts) POSTs, $(reported 1321)"
+done
+setup; echo "1322 proofs/s2.lean alice syncbusy-s2" | claim
+SITE_AX_BEHIND_FALLBACK=1 SITE_REMOTE_ACCEPT=land SITE_REMOTE_SYNC_SECONDS=5 SITE_REMOTE_SYNC_TRIES=2 run
+[[ $(bhsaid) == 0 && $(posts) == 3 && $(reported 1322) == "defer the checking server did not run its check"* ]] || fail "109c, another lane: $(posts) POSTs, $(reported 1322)"
+setup; echo "1323 proofs/s2.lean alice syncbusy-s2" | claim
+SITE_AX_BEHIND_FALLBACK=1 SITE_AX_LAND=1 SITE_REMOTE_CHECK_ONLY=1 SITE_REMOTE_SYNC_SECONDS=5 SITE_REMOTE_SYNC_TRIES=2 run || fail "109c, check mode: exit $RC"
+[[ $(bhsaid) == 0 && $(posts) == 3 && $(local_checks) == 1 && $(reported 1323) == landed* ]] || fail "109c, check mode: $(posts) POSTs, $(reported 1323)"
 
 fi
 case_done

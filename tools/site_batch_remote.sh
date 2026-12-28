@@ -148,6 +148,9 @@ r_try=1800; r_tail=0
 # (sync busy: no resend outside remote_checks, e.g. the land job's r_verdict; r_params sets them. r_syncnext: the
 # earliest time a file held for it may be sent again, 0 none)
 r_synctries=0; r_syncwait=90; r_syncnext=0; r_envfetch=180
+# (SITE_AX_BEHIND_FALLBACK, below at r_behind_seen: the seconds, 0 off; the first and the last "behind" answer since any
+# other one; when the files held were all sent for a last answer)
+r_behind=0; r_bh_at=0; r_bh_last=0; r_bh_try=0
 # (RSRV: the newest env_commit a verdict was read against, a commit of main the server's checkout held: r_srv_has)
 RSRV=""; R_GHS=""; R_NTIPS=()
 # Dynamically scoped by r_poll: all coalescing work, without changing the sync-retry horizon.
@@ -1042,6 +1045,23 @@ r_sync_retry() {
   log "checking server: ${PATHS[$i]} (receipt ${SEQ[$i]}): not checked yet ($2): sent again in ${pause}s on ${RBASE[$i]:0:12} (${RSYNC[$i]} of $r_synctries)"
   return 0
 }
+# r_behind_seen <verdict> <reason>: SITE_AX_BEHIND_FALLBACK=<seconds> (empty, the default, or no whole number of 1 to
+# 99999: off, nothing below happens), read only in the new checking server's lane in land mode (SITE_AX_LAND=1, r_params).
+# 28 Dec 07:08-07:33Z, run 52229335403: that server's main checkout stood still, and one claim sent it its files in 34
+# rounds, each answered "main checkout is behind oma_commit ... (sync busy)", none checked. Once it has answered nothing
+# else for that long and nothing is in flight, the files held are all sent once more, now; if that brings no other answer
+# either, the claim ends its wait: its undecided files go back to the queue (keep_place: no attempt, no runnerFault, no
+# week rule), what was accepted lands, and what is to be checked here is. They are not sent to the usual server from this
+# claim: it has neither its address nor its key (tools/site_lane.sh keeps them), and its batches, leases, sample and stop
+# are all one server's. Any other answer (a verdict, a timeout, another fault) starts the count again: the sync moved. A
+# file in flight is waited for (05:54 that day: the first accept came 325 s after the first "behind", for a file sent 46 s
+# before, and that claim landed 25 files)
+r_behind_seen() {
+  (( r_behind )) || return 0
+  if [[ $1 != accepted && $1 != rejected && $2 == "server: main checkout is behind oma_commit"* ]]; then
+    r_bh_last=$(date +%s); (( r_bh_at )) || r_bh_at=$r_bh_last
+  else r_bh_at=0; r_bh_try=0; fi
+}
 # r_verdict <index>: the server's result ($BC/v.<index>.json) as this claim's verdict (or LOCAL: checked here).
 # Return 4 if coalescing interrupted processing: r_result leaves it pending for the next poll.
 r_verdict() {
@@ -1053,6 +1073,7 @@ r_verdict() {
   ph=$(jq -r '.timeout_phase // "job" | tostring' "$f" 2>/dev/null)
   ec=$(jq -r '.env_commit // ""' "$f" 2>/dev/null)
   log "${PATHS[$i]} (receipt ${SEQ[$i]}): checking server: $v $reason (attempt $(jq -r '.attempt // "?"' "$f" 2>/dev/null), env ${ec:0:12})"; r_times "$i"
+  r_behind_seen "$v" "$reason"
   # (SITE_REMOTE_CHECK_ONLY=1, a new checking server: whatever it says is checked here, a rejection and a timeout as
   # much as an accept, and only compared with the verdict here. Its main checkout not synced yet: sent again, as below)
   if (( ${CHECK_ONLY:-0} )); then
@@ -1408,6 +1429,8 @@ r_params() {
   r_roomwait=$(r_num "${SITE_REMOTE_ROOM_SECONDS:-}" 30 1 600); r_minpart=$(r_num "${SITE_REMOTE_MIN_PART:-}" 8 1 500)
   r_synctries=$(r_num "${SITE_REMOTE_SYNC_TRIES:-}" 8 0 20); r_syncwait=$(r_num "${SITE_REMOTE_SYNC_SECONDS:-}" 90 5 900)
   r_envfetch=$(r_num "${SITE_REMOTE_ENV_FETCH_SECONDS:-}" 180 30 600)
+  # (the new checking server's lane in land mode only: r_behind_seen)
+  r_behind=0; [[ ${SITE_AX_LAND:-0} != 1 || ${CHECK_ONLY:-0} != 0 || ! ${SITE_AX_BEHIND_FALLBACK:-} =~ ^[1-9][0-9]{0,4}$ ]] || r_behind=$SITE_AX_BEHIND_FALLBACK
   # (the send margin: unset or "auto", from the server's queue; a number, that many seconds, 0 none)
   r_smargin=auto; [[ ${SITE_REMOTE_SEND_MARGIN:-auto} == auto ]] || r_smargin=$(r_num "${SITE_REMOTE_SEND_MARGIN:-}" 1500 0 3600)
   r_sfile=$(r_num "${SITE_REMOTE_SEND_FILE_SECONDS:-}" 13 1 600); r_mhold=0
@@ -1458,7 +1481,7 @@ r_presend() {
 }
 
 remote_checks() {
-  local ri todo start now n unl why="" rs infra=() unsent=() cut=() resv=0 due held sb grp rsb rss syncb=() ovw tr
+  local ri todo start now n unl why="" rs infra=() unsent=() cut=() resv=0 due held sb grp rsb rss syncb=() ovw tr bhx
   r_presend || return 0
   r_params
   r_round=0; start=$(date +%s); r_silent=0; r_last_wave=$start; r_until=$(( start + r_wait ))
@@ -1479,14 +1502,26 @@ remote_checks() {
     if (( r_silent > r_lost )); then why=lost; log "the checking server has not answered for ${r_silent}s of polling: $n files left"; break; fi
     if (( now >= r_until && resv )); then why=reserve; log "the time left is kept for the files checked here (SITE_CHECK_MAX): $n files still on the checking server left"; break; fi
     if (( now >= r_until )); then why="wait"; log "no verdict for $n files, or no room, within ${r_wait}s: left"; break; fi
+    # (SITE_AX_BEHIND_FALLBACK, r_behind_seen: only "behind" for that long and nothing in flight: the files held are sent
+    # now (bhx), and the wait ends if that was answered with "behind" too)
+    bhx=0
+    if (( r_bh_at && n == 0 && now - r_bh_at >= r_behind )); then
+      if (( r_bh_try && r_bh_last >= r_bh_try )); then
+        why=behind; r_backoff=1
+        log "the new checking server has answered only \"main checkout is behind\" since $(date -u -d "@$r_bh_at" +%H:%M:%S) ($(( now - r_bh_at ))s, SITE_AX_BEHIND_FALLBACK $r_behind): the files it has not checked go back to the queue, no attempt counted, their place kept, with no verdict of that server"; break
+      fi
+      r_bh_try=$now; bhx=1
+    fi
     r_settle; todo=(); due=(); held=(); r_syncnext=0
     # (a file sent again for a sync (r_sync_retry): held until its time, or until a verdict shows the server's main
     # holds its commit (r_srv_has), then sent on the commit it was sent on first)
     for ri in "${R_TODO[@]}"; do
       if [[ -z ${RSYNCAT[$ri]:-} ]]; then todo+=("$ri")
-      elif (( ${RSYNCAT[$ri]} <= now )) || r_srv_has "${RSYNCB[$ri]}"; then due+=("$ri")
+      elif (( bhx || ${RSYNCAT[$ri]} <= now )) || r_srv_has "${RSYNCB[$ri]}"; then due+=("$ri")
       else held+=("$ri"); (( r_syncnext == 0 || ${RSYNCAT[$ri]} < r_syncnext )) && r_syncnext=${RSYNCAT[$ri]}; fi
     done
+    # (SITE_AX_BEHIND_FALLBACK: a pause ends when its time comes, r_nap)
+    if (( r_bh_at && r_bh_at + r_behind > now && r_syncnext > r_bh_at + r_behind )); then r_syncnext=$(( r_bh_at + r_behind )); fi
     rs=0
     # (SITE_CLAIM_TAIL_EARLY: before a round is sent, nothing on the server: the tail, those sendable now included, r_tail_end)
     if (( n == 0 && ${#held[@]} == 0 && ${#due[@]} == 0 )) && r_tail_end early; then why=tail
@@ -1575,6 +1610,10 @@ remote_checks() {
       keep_place "$ri" "the claim ended early (SITE_CLAIM_TAIL_MAX): it waits for a prerequisite this claim lands: tried again" "$(( 10#$tr ))"
       fi
       R_TAILIDX+=("$ri")
+    elif [[ $why == behind ]]; then   # (SITE_AX_BEHIND_FALLBACK; one that waits for a prerequisite follows it, r_settle)
+      if [[ ${RSTATE[$ri]:-} == sent ]] || r_ready "$ri"; then
+        keep_place "$ri" "the new checking server's main checkout stayed behind this claim's main (SITE_AX_BEHIND_FALLBACK, ${r_behind}s): not checked there, tried again"
+      fi
     elif [[ ${RSTATE[$ri]:-} == sent ]]; then
       if [[ $r_acc == check && $why != deadline && $why != stop ]]; then r_local "$ri" "no verdict from the checking server within ${r_wait}s"
       elif [[ $why == lost || $why == wait ]]; then infra+=("$ri")
