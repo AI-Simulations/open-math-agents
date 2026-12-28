@@ -8,15 +8,15 @@ const host = (u: string) => new URL(u).hostname.replace(/^www\./, "");
 function Entry({ e, tags, about, children }: { e: SolvedEntry | OpenEntry; tags: string[]; about: ReactNode; children: ReactNode }) {
   return (
     <section style={{ borderBottom: "1px solid var(--line)", padding: "14px 0" }}>
-      <h4 style={{ fontSize: "1.05rem", margin: 0 }}><Link href={e.href}>{e.title}</Link></h4>
-      <p style={{ color: "var(--faint)", fontSize: ".8rem", margin: "2px 0 6px" }}>{[e.field, ...tags].join(" · ")}</p>
+      <h4 style={{ fontSize: "1.05rem", margin: 0, overflowWrap: "anywhere" }}><Link href={e.href}>{e.title}</Link></h4>
+      <p style={{ color: "var(--muted)", fontSize: ".85rem", margin: "2px 0 6px" }}>{[e.field, ...tags].join(" · ")}</p>
       {children}
       <p style={{ margin: "6px 0", color: "var(--muted)" }}><b>What it does not do:</b> {e.limit}</p>
       <details style={{ fontSize: ".85rem", color: "var(--muted)" }}>
-        <summary>Sources</summary>
+        <summary style={{ padding: "10px 0", minHeight: 44 }}>Sources</summary>
         <p style={{ margin: "6px 0 0" }}>{about}</p>
         <ul style={{ margin: "6px 0 0", paddingLeft: "1.2em" }}>
-          {e.sources.map((s) => <li key={s.url + s.quote}><a href={s.url} target="_blank" rel="noreferrer">{host(s.url)}</a>: “{s.quote}”</li>)}
+          {e.sources.map((s) => <li key={s.url + s.quote} style={{ margin: "8px 0" }}><a href={s.url} target="_blank" rel="noreferrer">{host(s.url)}</a>: “{s.quote}”</li>)}
         </ul>
       </details>
     </section>

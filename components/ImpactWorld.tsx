@@ -30,7 +30,7 @@ export default function ImpactWorld({ data, find, solved, open }: { data: Publis
         const p = find(v.id);
         return (
           <section key={v.id} style={{ borderBottom: "1px solid var(--line)", padding: "14px 0" }}>
-            <h3 style={{ fontSize: "1.1rem", margin: 0 }}><Link href={p?.href ?? `/p/${encodeURIComponent(v.id)}`}>{p ? plainTitle(p.title) : v.id}</Link></h3>
+            <h3 style={{ fontSize: "1.1rem", margin: 0, overflowWrap: "anywhere" }}><Link href={p?.href ?? `/p/${encodeURIComponent(v.id)}`}>{p ? plainTitle(p.title) : v.id}</Link></h3>
             {v.highlight ? (
               <>
                 <p style={{ margin: "6px 0" }}><b>Before:</b> {v.highlight.unknown}</p>
@@ -42,8 +42,8 @@ export default function ImpactWorld({ data, find, solved, open }: { data: Publis
                 {v.uses.map((u) => (
                   <li key={u.url} style={{ margin: "6px 0" }}>
                     <a href={u.url} target="_blank" rel="noreferrer">{u.who}</a> {u.kind} it ({day(u.date)}):
-                    <blockquote style={{ margin: "4px 0 0", color: "var(--muted)" }}>{u.quote}</blockquote>
-                    {u.checked ? <span style={{ color: "var(--faint)", fontSize: ".8rem" }}>Read by a person on {day(u.checked)}.</span> : null}
+                    <blockquote style={{ margin: "4px 0 0", paddingLeft: ".6em", color: "var(--muted)" }}>{u.quote}</blockquote>
+                    {u.checked ? <span style={{ color: "var(--muted)", fontSize: ".85rem" }}>Read by a person on {day(u.checked)}.</span> : null}
                   </li>
                 ))}
               </ul>
